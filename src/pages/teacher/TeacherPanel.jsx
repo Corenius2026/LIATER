@@ -2062,7 +2062,7 @@ function ClasesTab() {
                                         </span>
                                       )}
 
-                                      {/* ACTIVIDAD IA STATUS CHIP */}
+                                      {/* ACTIVIDAD STATUS CHIP */}
                                       {hasActivity && (
                                         <span style={{
                                           display: 'inline-flex', alignItems: 'center', gap: '4px',
@@ -2072,7 +2072,7 @@ function ClasesTab() {
                                           padding: '2px 7px', borderRadius: '6px',
                                           fontSize: '0.74rem', fontWeight: 700
                                         }}>
-                                          <Sparkles size={12} /> Actividad IA activa
+                                          <FileCheck size={12} /> Actividad activa
                                         </span>
                                       )}
                                     </>
@@ -4871,7 +4871,7 @@ function EstudiantesTab() {
         // 5. Obtener dudas enviadas en el programa
         const { data: doubtsData } = await supabase
           .from('class_doubts')
-          .select('id, student_id, question, status, created_at')
+          .select('id, student_id, subject, description, status, created_at')
           .eq('program_id', programId);
         const doubtsList = doubtsData || [];
 

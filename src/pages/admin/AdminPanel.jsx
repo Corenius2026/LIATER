@@ -191,6 +191,10 @@ export default function AdminPanel() {
 
         const upcoming = classesData.filter(c => isClassActiveOrUpcoming(c)).slice(0, 6);
 
+        const studentOnlyCount = (enrolledData || []).filter(
+          e => !e.users_profile || e.users_profile.role === 'student'
+        ).length;
+
         setData({
           program: programData,
           teachers: teachersData,
@@ -200,7 +204,7 @@ export default function AdminPanel() {
           upcomingClasses: upcoming,
           enrolledStudents: enrolledData,
           counts: {
-            usuarios: enrolledData.length,
+            usuarios: studentOnlyCount,
             profesores: teachersData.length,
             modulos: modulesData.length,
             sesiones: sessionsData.length,

@@ -32,7 +32,7 @@ function ModuleModal({ isOpen, onClose, onRefresh, programId, initialData, modul
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (!title || !programId) { setError('El titulo y el programa son obligatorios.'); return; }
+    if (!title || !programId) { setError('El título y el programa son obligatorios.'); return; }
     const parsedOrder = parseInt(orderIndex) || 0;
     if (modules.some(m => m.order_index === parsedOrder && m.id !== initialData?.id)) {
       setError(`Ya existe un modulo con el orden ${parsedOrder}.`);
@@ -59,7 +59,7 @@ function ModuleModal({ isOpen, onClose, onRefresh, programId, initialData, modul
         {error && <div style={{ color: 'red', marginBottom: '1rem', fontSize: '0.85rem' }}>{error}</div>}
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <div>
-            <label style={{ display: 'block', marginBottom: '4px', fontWeight: 500, fontSize: '0.85rem' }}>Titulo</label>
+            <label style={{ display: 'block', marginBottom: '4px', fontWeight: 500, fontSize: '0.85rem' }}>Título</label>
             <input type="text" value={title} onChange={e => setTitle(e.target.value)} style={{ width: '100%', padding: '0.5rem', border: '1px solid var(--border-color)', borderRadius: '4px' }} required />
           </div>
           <div>
@@ -67,7 +67,7 @@ function ModuleModal({ isOpen, onClose, onRefresh, programId, initialData, modul
             <input type="number" value={orderIndex} onChange={e => setOrderIndex(e.target.value)} style={{ width: '100%', padding: '0.5rem', border: '1px solid var(--border-color)', borderRadius: '4px' }} required />
           </div>
           <div>
-            <label style={{ display: 'block', marginBottom: '4px', fontWeight: 500, fontSize: '0.85rem' }}>Descripcion (opcional)</label>
+            <label style={{ display: 'block', marginBottom: '4px', fontWeight: 500, fontSize: '0.85rem' }}>Descripción (opcional)</label>
             <textarea value={description} onChange={e => setDescription(e.target.value)} style={{ width: '100%', padding: '0.5rem', border: '1px solid var(--border-color)', borderRadius: '4px', minHeight: '80px' }} />
           </div>
           <button type="submit" disabled={submitting} className="btn btn-primary" style={{ marginTop: '1rem', width: '100%' }}>
@@ -104,7 +104,7 @@ function SessionModal({ isOpen, onClose, onRefresh, programId, initialData, modu
     e.preventDefault();
     setError('');
     if (!title || (!isCourse && !moduleId)) {
-      setError(isCourse ? 'El titulo es obligatorio.' : 'El titulo y el modulo son obligatorios.');
+      setError(isCourse ? 'El título es obligatorio.' : 'El título y el módulo son obligatorios.');
       return;
     }
     setSubmitting(true);
@@ -120,7 +120,7 @@ function SessionModal({ isOpen, onClose, onRefresh, programId, initialData, modu
         if (e2) await supabase.from('subtopics').insert([payload]);
       }
       onRefresh(); onClose();
-    } catch (err) { setError('Error al guardar sesion: ' + err.message); }
+    } catch (err) { setError('Error al guardar sesión: ' + err.message); }
     finally { setSubmitting(false); }
   };
 
@@ -128,11 +128,11 @@ function SessionModal({ isOpen, onClose, onRefresh, programId, initialData, modu
     <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
       <div className="card" style={{ width: '100%', maxWidth: '450px', background: 'white', padding: '2rem', position: 'relative' }}>
         <button onClick={onClose} style={{ position: 'absolute', top: '1.25rem', right: '1.25rem', color: 'var(--text-muted)', background: 'none', border: 'none', cursor: 'pointer' }}><X size={20} /></button>
-        <h3 style={{ marginBottom: '1.5rem', fontWeight: 700 }}>{initialData?.id ? 'Editar Sesion' : 'Crear Sesion'}</h3>
+        <h3 style={{ marginBottom: '1.5rem', fontWeight: 700 }}>{initialData?.id ? 'Editar Sesión' : 'Crear Sesión'}</h3>
         {error && <div style={{ color: 'red', marginBottom: '1rem', fontSize: '0.85rem' }}>{error}</div>}
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <div>
-            <label style={{ display: 'block', marginBottom: '4px', fontWeight: 500, fontSize: '0.85rem' }}>Titulo</label>
+            <label style={{ display: 'block', marginBottom: '4px', fontWeight: 500, fontSize: '0.85rem' }}>Título</label>
             <input type="text" value={title} onChange={e => setTitle(e.target.value)} style={{ width: '100%', padding: '0.5rem', border: '1px solid var(--border-color)', borderRadius: '4px' }} required />
           </div>
           {!isCourse && (
@@ -148,11 +148,11 @@ function SessionModal({ isOpen, onClose, onRefresh, programId, initialData, modu
             <input type="number" value={orderIndex} onChange={e => setOrderIndex(e.target.value)} style={{ width: '100%', padding: '0.5rem', border: '1px solid var(--border-color)', borderRadius: '4px' }} required />
           </div>
           <div>
-            <label style={{ display: 'block', marginBottom: '4px', fontWeight: 500, fontSize: '0.85rem' }}>Descripcion</label>
+            <label style={{ display: 'block', marginBottom: '4px', fontWeight: 500, fontSize: '0.85rem' }}>Descripción</label>
             <textarea value={description} onChange={e => setDescription(e.target.value)} style={{ width: '100%', padding: '0.5rem', border: '1px solid var(--border-color)', borderRadius: '4px', minHeight: '80px' }} />
           </div>
           <button type="submit" disabled={submitting} className="btn btn-primary" style={{ marginTop: '1rem', width: '100%' }}>
-            {submitting ? 'Guardando...' : 'Guardar Sesion'}
+            {submitting ? 'Guardando...' : 'Guardar Sesión'}
           </button>
         </form>
       </div>
@@ -187,7 +187,7 @@ function ClassCreateModal({ isOpen, onClose, onRefresh, programId, initialSessio
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (!title || !sessionId || !teacherId) { setError('El titulo, sesion y profesor son obligatorios.'); return; }
+    if (!title || !sessionId || !teacherId) { setError('El título, sesión y profesor son obligatorios.'); return; }
     setSubmitting(true);
     try {
       const payload = {
@@ -222,12 +222,12 @@ function ClassCreateModal({ isOpen, onClose, onRefresh, programId, initialSessio
         <form onSubmit={handleSubmit} style={{ padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           {error && <div style={{ color: 'red', fontSize: '0.85rem', padding: '0.5rem', background: '#fef2f2', borderRadius: '4px' }}>{error}</div>}
           <div>
-            <label style={{ display: 'block', marginBottom: '4px', fontWeight: 500, fontSize: '0.85rem' }}>Titulo</label>
+            <label style={{ display: 'block', marginBottom: '4px', fontWeight: 500, fontSize: '0.85rem' }}>Título</label>
             <input type="text" value={title} onChange={e => setTitle(e.target.value)} style={{ width: '100%', padding: '0.6rem', border: '1px solid var(--border-color)', borderRadius: '4px' }} required />
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
             <div>
-              <label style={{ display: 'block', marginBottom: '4px', fontWeight: 500, fontSize: '0.85rem' }}>Sesion</label>
+              <label style={{ display: 'block', marginBottom: '4px', fontWeight: 500, fontSize: '0.85rem' }}>Sesión</label>
               <select value={sessionId} onChange={e => setSessionId(e.target.value)} style={{ width: '100%', padding: '0.6rem', border: '1px solid var(--border-color)', borderRadius: '4px' }}>
                 {sessions.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
               </select>
@@ -273,7 +273,7 @@ function ClassCreateModal({ isOpen, onClose, onRefresh, programId, initialSessio
             </div>
           </div>
           <div>
-            <label style={{ display: 'block', marginBottom: '4px', fontWeight: 500, fontSize: '0.85rem' }}>Descripcion</label>
+            <label style={{ display: 'block', marginBottom: '4px', fontWeight: 500, fontSize: '0.85rem' }}>Descripción</label>
             <textarea value={description} onChange={e => setDescription(e.target.value)} style={{ width: '100%', padding: '0.6rem', border: '1px solid var(--border-color)', borderRadius: '4px', minHeight: '60px' }} />
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '0.5rem' }}>
@@ -286,7 +286,7 @@ function ClassCreateModal({ isOpen, onClose, onRefresh, programId, initialSessio
   );
 }
 
-// --- CLASS EDIT DRAWER (3 tabs: General, Recursos, Actividad IA) ---
+// --- CLASS EDIT DRAWER (3 tabs: General, Recursos, Actividad) ---
 function ClassEditDrawer({ isOpen, onClose, onRefresh, programId, classData, sessions = [], teachers = [] }) {
   const [activeTab, setActiveTab] = useState('general');
   const [title, setTitle] = useState('');
@@ -325,7 +325,7 @@ function ClassEditDrawer({ isOpen, onClose, onRefresh, programId, classData, ses
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (!title || !sessionId || !teacherId) { setError('El titulo, sesion y profesor son obligatorios.'); return; }
+    if (!title || !sessionId || !teacherId) { setError('El título, sesión y profesor son obligatorios.'); return; }
     setSubmitting(true);
     try {
       const payload = {
@@ -354,8 +354,8 @@ function ClassEditDrawer({ isOpen, onClose, onRefresh, programId, classData, ses
 
   const TABS = [
     { id: 'general', label: 'General', icon: FileText },
-    { id: 'recursos', label: 'Recursos y Grabacion', icon: Link2 },
-    { id: 'actividad', label: 'Actividad IA', icon: Zap },
+    { id: 'recursos', label: 'Recursos y Grabación', icon: Link2 },
+    { id: 'actividad', label: 'Actividad', icon: Zap },
   ];
 
   return (
@@ -376,7 +376,7 @@ function ClassEditDrawer({ isOpen, onClose, onRefresh, programId, classData, ses
                 <Video size={14} color="var(--gold)" />
                 <span style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.55)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Editar Clase</span>
               </div>
-              <h2 style={{ margin: 0, color: 'white', fontWeight: 800, fontSize: '1.05rem' }}>{title || 'Clase sin titulo'}</h2>
+              <h2 style={{ margin: 0, color: 'white', fontWeight: 800, fontSize: '1.05rem' }}>{title || 'Clase sin título'}</h2>
               <div style={{ fontSize: '0.76rem', color: 'rgba(255,255,255,0.45)', marginTop: '0.2rem' }}>{formatShortDate(classData.class_date)}</div>
             </div>
             <button onClick={onClose} style={{ color: 'rgba(255,255,255,0.65)', background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem' }}><X size={22} /></button>
@@ -413,12 +413,12 @@ function ClassEditDrawer({ isOpen, onClose, onRefresh, programId, classData, ses
               {error && <div style={{ color: '#b91c1c', background: '#fef2f2', padding: '0.6rem 0.8rem', borderRadius: '6px', fontSize: '0.84rem' }}>{error}</div>}
               {success && <div style={{ color: '#15803d', background: '#f0fdf4', padding: '0.6rem 0.8rem', borderRadius: '6px', fontSize: '0.84rem' }}>check {success}</div>}
               <div>
-                <label style={{ display: 'block', marginBottom: '4px', fontWeight: 600, fontSize: '0.84rem' }}>Titulo</label>
+                <label style={{ display: 'block', marginBottom: '4px', fontWeight: 600, fontSize: '0.84rem' }}>Título</label>
                 <input type="text" value={title} onChange={e => setTitle(e.target.value)} style={{ width: '100%', padding: '0.6rem', border: '1px solid var(--border-color)', borderRadius: '6px' }} required />
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                 <div>
-                  <label style={{ display: 'block', marginBottom: '4px', fontWeight: 600, fontSize: '0.84rem' }}>Sesion</label>
+                  <label style={{ display: 'block', marginBottom: '4px', fontWeight: 600, fontSize: '0.84rem' }}>Sesión</label>
                   <select value={sessionId} onChange={e => setSessionId(e.target.value)} style={{ width: '100%', padding: '0.6rem', border: '1px solid var(--border-color)', borderRadius: '6px' }}>
                     {sessions.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
                   </select>
@@ -464,7 +464,7 @@ function ClassEditDrawer({ isOpen, onClose, onRefresh, programId, classData, ses
                 </div>
               </div>
               <div>
-                <label style={{ display: 'block', marginBottom: '4px', fontWeight: 600, fontSize: '0.84rem' }}>Descripcion</label>
+                <label style={{ display: 'block', marginBottom: '4px', fontWeight: 600, fontSize: '0.84rem' }}>Descripción</label>
                 <textarea value={description} onChange={e => setDescription(e.target.value)} style={{ width: '100%', padding: '0.6rem', border: '1px solid var(--border-color)', borderRadius: '6px', minHeight: '70px' }} />
               </div>
               <button type="submit" disabled={submitting} className="btn btn-primary" style={{ alignSelf: 'flex-start', padding: '0.65rem 1.5rem' }}>
@@ -479,7 +479,7 @@ function ClassEditDrawer({ isOpen, onClose, onRefresh, programId, classData, ses
               {error && <div style={{ color: '#b91c1c', background: '#fef2f2', padding: '0.6rem 0.8rem', borderRadius: '6px', fontSize: '0.84rem' }}>{error}</div>}
               {success && <div style={{ color: '#15803d', background: '#f0fdf4', padding: '0.6rem 0.8rem', borderRadius: '6px', fontSize: '0.84rem' }}>✓ {success}</div>}
               <div>
-                <label style={{ display: 'block', marginBottom: '4px', fontWeight: 600, fontSize: '0.84rem' }}>URL de la Grabacion (Video)</label>
+                <label style={{ display: 'block', marginBottom: '4px', fontWeight: 600, fontSize: '0.84rem' }}>URL de la Grabación (Video)</label>
                 <input type="url" value={videoUrl} onChange={e => setVideoUrl(e.target.value)} style={{ width: '100%', padding: '0.6rem', border: '1px solid var(--border-color)', borderRadius: '6px' }} placeholder="https://youtube.com/... o Vimeo / Drive / Loom" />
                 <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '3px' }}>Soporta YouTube, Vimeo, Google Drive y Loom. Se convierte a formato incrustable automaticamente.</div>
               </div>
@@ -490,7 +490,7 @@ function ClassEditDrawer({ isOpen, onClose, onRefresh, programId, classData, ses
               <div>
                 <label style={{ display: 'block', marginBottom: '4px', fontWeight: 600, fontSize: '0.84rem', color: '#0369a1' }}>Carpeta de Google Drive (Automatizacion IA)</label>
                 <input type="text" value={driveFolderId} onChange={e => setDriveFolderId(e.target.value)} style={{ width: '100%', padding: '0.6rem', border: '1px solid #7dd3fc', borderRadius: '6px', background: '#f0f9ff' }} placeholder="https://drive.google.com/drive/folders/... o ID de carpeta" />
-                <div style={{ fontSize: '0.74rem', color: '#0284c7', marginTop: '3px' }}>Cuando la grabacion se sube a esta carpeta, el script la detecta y actualiza la URL automaticamente.</div>
+                <div style={{ fontSize: '0.74rem', color: '#0284c7', marginTop: '3px' }}>Cuando la grabación se sube a esta carpeta, el script la detecta y actualiza la URL automáticamente.</div>
               </div>
 
               <div style={{ background: '#f8fafc', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
@@ -576,7 +576,7 @@ export default function CourseBuilder({ modules, sessions, classes, teachers, pr
     if (classes.some(c => c.session_id === s.id || c.subtopic_id === s.id)) {
       alert('No se puede eliminar: tiene clases asociadas.'); return;
     }
-    setConfirmModal({ isOpen: true, title: 'Eliminar Sesion', message: `Eliminar "${s.title}"?`, loading: false,
+    setConfirmModal({ isOpen: true, title: 'Eliminar Sesión', message: `¿Eliminar "${s.title}"?`, loading: false,
       onConfirm: async () => {
         setConfirmModal(p => ({ ...p, loading: true }));
         await supabase.from('sessions').delete().eq('id', s.id);
@@ -678,7 +678,7 @@ export default function CourseBuilder({ modules, sessions, classes, teachers, pr
                 onEditClass={c => openEditClass(c)} onDeleteClass={c => handleDeleteClass(c)}
               />
             ))}
-            {sessions.length === 0 && <p style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>Aun no hay sesiones creadas en este curso.</p>}
+            {sessions.length === 0 && <p style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>Aún no hay sesiones creadas en este curso.</p>}
           </div>
         ) : (
           <div style={{ padding: '1rem' }}>
@@ -691,7 +691,7 @@ export default function CourseBuilder({ modules, sessions, classes, teachers, pr
                     <span style={{ fontWeight: 700, color: 'var(--navy)', fontSize: '1.05rem' }}>{module.title}</span>
                   </div>
                   <div style={{ display: 'flex', gap: '0.5rem' }}>
-                    <button onClick={() => setModals({ type: 'session', data: { module_id: module.id }, isOpen: true })} className="btn" style={{ padding: '0.4rem 0.6rem', fontSize: '0.75rem', background: 'white', border: '1px solid var(--border-color)' }}>+ Sesion</button>
+                    <button onClick={() => setModals({ type: 'session', data: { module_id: module.id }, isOpen: true })} className="btn" style={{ padding: '0.4rem 0.6rem', fontSize: '0.75rem', background: 'white', border: '1px solid var(--border-color)' }}>+ Sesión</button>
                     <ActionBtns onEdit={() => setModals({ type: 'module', data: module, isOpen: true })} onDelete={() => handleDeleteModule(module)} />
                   </div>
                 </div>
@@ -706,7 +706,7 @@ export default function CourseBuilder({ modules, sessions, classes, teachers, pr
                         onEditClass={c => openEditClass(c)} onDeleteClass={c => handleDeleteClass(c)}
                       />
                     ))}
-                    {getSessions(module.id).length === 0 && <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>No hay sesiones en este modulo.</p>}
+                    {getSessions(module.id).length === 0 && <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>No hay sesiones en este módulo.</p>}
                   </div>
                 )}
               </div>
@@ -752,7 +752,7 @@ function SessionNode({ session, classes, isExpanded, onToggle, onEditSession, on
                   <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <span><Clock size={10} style={{ display: 'inline', marginRight: 2 }} />{formatShortDate(c.class_date)}</span>
                     {c.duration && <span>({c.duration} min)</span>}
-                    {c.video_url && <span style={{ color: '#16a34a' }}>Grabacion OK</span>}
+                    {c.video_url && <span style={{ color: '#16a34a' }}>Grabación OK</span>}
                     {c.drive_folder_id && <span style={{ color: '#0369a1' }}>Drive</span>}
                   </div>
                 </div>
@@ -786,7 +786,7 @@ function SessionNode({ session, classes, isExpanded, onToggle, onEditSession, on
               </div>
             </div>
           ))}
-          {classes.length === 0 && <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>No hay clases en esta sesion.</p>}
+          {classes.length === 0 && <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>No hay clases en esta sesión.</p>}
         </div>
       )}
     </div>

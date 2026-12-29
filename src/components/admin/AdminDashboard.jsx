@@ -30,7 +30,7 @@ export default function AdminDashboard({
     { label: "Material del Curso", desc: "Recursos y guías",            icon: <Paperclip     size={20} color="var(--gold-dark)" />, bg: "var(--gold-subtle)",   tab: "recursos"      },
     { label: "Foro",              desc: "Espacio de interacción",       icon: <MessagesSquare size={20} color="#0284c7"         />, bg: "#eff6ff",              tab: "foro"          },
     { label: "Ir al Constructor", desc: "Gestionar contenidos",         icon: <CalendarPlus  size={20} color="#16a34a"          />, bg: "#f0fdf4",              tab: "curriculum"    },
-    { label: "Configuracion",     desc: "Editar datos del programa",    icon: <Settings      size={20} color="#7c3aed"          />, bg: "#f5f3ff",              tab: "configuracion" },
+    { label: "Configuración",     desc: "Editar datos del programa",    icon: <Settings      size={20} color="#7c3aed"          />, bg: "#f5f3ff",              tab: "configuracion" },
   ];
 
   const getStatusTitle = () => {
@@ -91,7 +91,7 @@ export default function AdminDashboard({
             padding: "0.35rem 0.85rem", borderRadius: "6px",
             fontSize: "0.8rem", fontWeight: 800, flexShrink: 0,
           }}>
-            Unirse a la sesion en vivo
+            Unirse a la sesión en vivo
           </span>
         </a>
       )}
@@ -235,10 +235,10 @@ export default function AdminDashboard({
         ))}
       </div>
 
-      {/* ACCESOS RAPIDOS */}
+      {/* ACCESOS RÁPIDOS */}
       <div style={{ background: "#ffffff", border: "1px solid var(--border-color)", borderRadius: "var(--radius-lg)", padding: "1.5rem", boxShadow: "var(--shadow-sm)" }}>
         <h3 style={{ fontWeight: 700, marginBottom: "1.1rem", fontSize: "1.05rem", color: "var(--navy)", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-          <Zap size={18} color="var(--gold)" /> Accesos Rapidos
+          <Zap size={18} color="var(--gold)" /> Accesos Rápidos
         </h3>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(155px, 1fr))", gap: "0.85rem" }}>
           {quickActions.map(action => (
@@ -267,7 +267,7 @@ export default function AdminDashboard({
         </div>
       </div>
 
-      {/* SECCION DOBLE: ESTADO + PROXIMAS CLASES */}
+      {/* SECCIÓN DOBLE: ESTADO + PRÓXIMAS CLASES */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "1.5rem" }}>
 
         {/* Estado según tipo de programa — checks, no barras */}
@@ -299,15 +299,15 @@ export default function AdminDashboard({
           </div>
         </div>
 
-        {/* Proximas Clases — con nombre del profesor */}
+        {/* Próximas Clases — con nombre del profesor */}
         <div style={{ padding: "1.5rem", background: "#ffffff", border: "1px solid var(--border-color)", borderRadius: "var(--radius-lg)", boxShadow: "var(--shadow-sm)" }}>
           <h3 style={{ fontWeight: 700, marginBottom: "1.25rem", fontSize: "1.05rem", color: "var(--navy)", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <Clock size={18} color="var(--gold-dark)" /> Proximas Clases
+            <Clock size={18} color="var(--gold-dark)" /> Próximas Clases
           </h3>
           {!upcomingClasses || upcomingClasses.length === 0 ? (
             <div style={{ textAlign: "center", padding: "1.5rem 0", color: "var(--text-muted)" }}>
               <Clock size={32} style={{ opacity: 0.3, marginBottom: 8 }} />
-              <p style={{ fontSize: "0.85rem", margin: 0 }}>No hay clases proximas programadas.</p>
+              <p style={{ fontSize: "0.85rem", margin: 0 }}>No hay clases próximas programadas.</p>
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>

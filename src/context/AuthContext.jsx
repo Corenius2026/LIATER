@@ -92,6 +92,36 @@ export const AuthProvider = ({ children }) => {
       return { success: false, message: 'Tu cuenta está desactivada. Contacta al administrador.' };
     }
 
+    setCurrentUser(user);
+    return { success: true, role: user.role };
+  };
+
+  /**
+   * Inicia sesión a partir de tokens de Supabase Auth (usado solo por acceso rápido en desarrollo local).
+   */
+  const loginWithSession = async (accessToken, refreshToken) => {
+    const { data, error } = await supabase.auth.setSession({
+      access_token: accessToken,
+      refresh_token: refreshToken,
+    });
+
+    if (error || !data?.user) {
+      return { success: false, message: error?.message || 'No se pudo iniciar la sesión.' };
+    }
+
+    const user = await buildUserFromAuth(data.user);
+
+    if (!user) {
+      await supabase.auth.signOut();
+      return { success: false, message: 'No se encontró tu perfil en la plataforma. Contacta al administrador.' };
+    }
+
+    if (user.is_active === false) {
+      await supabase.auth.signOut();
+      return { success: false, message: 'Tu cuenta está desactivada. Contacta al administrador.' };
+    }
+
+    setCurrentUser(user);
     return { success: true, role: user.role };
   };
 
@@ -104,7 +134,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ currentUser, login, logout, loading }}>
+    <AuthContext.Provider value={{ currentUser, login, loginWithSession, logout, loading }}>
       {/* No renderizar hijos hasta que se verifique la sesión inicial */}
       {!loading && children}
     </AuthContext.Provider>

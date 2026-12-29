@@ -74,7 +74,7 @@ function formatEmbedVideoUrl(url) {
   return trimmed;
 }
 
-function PrivateVideoPlayer({ videoUrl, title, studentName }) {
+function PrivateVideoPlayer({ videoUrl, title, studentName, isObscured = false }) {
   const iframeRef = useRef(null);
   const realEmbedUrl = formatEmbedVideoUrl(videoUrl);
   const isGoogleDrive = realEmbedUrl.includes('drive.google.com');
@@ -175,7 +175,16 @@ function PrivateVideoPlayer({ videoUrl, title, studentName }) {
       <iframe
         ref={iframeRef}
         title={title}
-        style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', border: 'none' }}
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          width: '100%',
+          height: '100%',
+          border: 'none',
+          visibility: isObscured ? 'hidden' : 'visible',
+          pointerEvents: isObscured ? 'none' : 'auto'
+        }}
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
         allowFullScreen
       />
@@ -281,7 +290,7 @@ export default function ClassDetail() {
   const [isSavingVideo, setIsSavingVideo] = useState(false);
   const [videoModalError, setVideoModalError] = useState('');
 
-  // Actividad con IA (Modal Admin)
+  // Actividad de Reforzamiento (Modal Admin)
   const [isAdminReinforcementOpen, setIsAdminReinforcementOpen] = useState(false);
 
   // Edición rápida de clase
@@ -1485,6 +1494,18 @@ export default function ClassDetail() {
     }
   };
 
+  const hasOpenModal = Boolean(
+    isDoubtModalOpen ||
+    doubtToDelete ||
+    isActivityModalOpen ||
+    selectedDoc ||
+    isResourceModalOpen ||
+    resourceToDelete ||
+    isVideoModalOpen ||
+    isEditClassModalOpen ||
+    isAdminReinforcementOpen
+  );
+
   return (
     <div className="class-detail-container">
       <style>{`
@@ -1931,7 +1952,12 @@ export default function ClassDetail() {
             </div>
 
             {clsData.video_url ? (
-              <PrivateVideoPlayer videoUrl={clsData.video_url} title={clsData.title} studentName={currentUser?.full_name || currentUser?.email} />
+              <PrivateVideoPlayer
+                videoUrl={clsData.video_url}
+                title={clsData.title}
+                studentName={currentUser?.full_name || currentUser?.email}
+                isObscured={hasOpenModal}
+              />
             ) : (
               <div style={{ textAlign: 'center', padding: '1.75rem 1rem', background: 'var(--surface-light)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
                 <Video size={32} color="var(--text-muted)" style={{ marginBottom: '0.5rem' }} />
@@ -2636,7 +2662,7 @@ export default function ClassDetail() {
       </div>
 
       {/* 3. MODAL ACCESIBLE DE ENVÍO DE DUDA */}
-      {isDoubtModalOpen && (
+      {isDoubtModalOpen && createPortal(
         <div
           style={{
             position: 'fixed',
@@ -2646,7 +2672,7 @@ export default function ClassDetail() {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            zIndex: 2000,
+            zIndex: 99999,
             padding: '1rem',
             animation: 'fadeIn 0.2s ease-out'
           }}
@@ -2930,7 +2956,8 @@ export default function ClassDetail() {
 
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* 4. MODAL ACCESIBLE DE CONFIRMACIÓN PARA ELIMINAR DUDA */}
@@ -2950,12 +2977,12 @@ export default function ClassDetail() {
       {/* =================================================================== */}
       {/* MODAL / EXPERIENCIA INTERACTIVA DE LA ACTIVIDAD DE REFORZAMIENTO */}
       {/* =================================================================== */}
-      {isActivityModalOpen && (
+      {isActivityModalOpen && createPortal(
         <div style={{
           position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
           backgroundColor: 'rgba(20, 33, 61, 0.75)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 1000, padding: '1rem', backdropFilter: 'blur(4px)'
+          zIndex: 99999, padding: '1rem', backdropFilter: 'blur(4px)'
         }}>
           <div className="card" style={{
             width: '100%', maxWidth: '720px', maxHeight: '90vh',
@@ -3387,7 +3414,8 @@ export default function ClassDetail() {
             )}
 
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* MODAL VISOR DE DOCUMENTO IN-APP (SIN REDIRECCIÓN EXTERNA) */}
@@ -3556,12 +3584,12 @@ export default function ClassDetail() {
       {/* =================================================================== */}
 
       {/* 1. MODAL AGREGAR / EDITAR RECURSO */}
-      {isResourceModalOpen && (
+      {isResourceModalOpen && createPortal(
         <div style={{
           position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
           background: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(4px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 9999, padding: '1rem'
+          zIndex: 99999, padding: '1rem'
         }}>
           <div style={{
             background: '#ffffff', borderRadius: '16px', width: '100%', maxWidth: '540px',
@@ -3903,16 +3931,17 @@ export default function ClassDetail() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* 2. MODAL CONFIRMACIÓN ELIMINAR RECURSO */}
-      {resourceToDelete && (
+      {resourceToDelete && createPortal(
         <div style={{
           position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
           background: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(3px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 9999, padding: '1rem'
+          zIndex: 99999, padding: '1rem'
         }}>
           <div style={{
             background: '#ffffff', borderRadius: '16px', width: '100%', maxWidth: '420px',
@@ -3945,16 +3974,17 @@ export default function ClassDetail() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* 3. MODAL EDITAR GRABACIÓN (VIDEO) */}
-      {isVideoModalOpen && (
+      {isVideoModalOpen && createPortal(
         <div style={{
           position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
           background: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(3px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 9999, padding: '1rem'
+          zIndex: 99999, padding: '1rem'
         }}>
           <div style={{
             background: '#ffffff', borderRadius: '16px', width: '100%', maxWidth: '480px',
@@ -4028,16 +4058,17 @@ export default function ClassDetail() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* 4. MODAL EDITAR DATOS DE LA CLASE */}
-      {isEditClassModalOpen && (
+      {isEditClassModalOpen && createPortal(
         <div style={{
           position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
           background: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(3px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 9999, padding: '1rem'
+          zIndex: 99999, padding: '1rem'
         }}>
           <div style={{
             background: '#ffffff', borderRadius: '16px', width: '100%', maxWidth: '480px',
@@ -4135,16 +4166,17 @@ export default function ClassDetail() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* 5. MODAL ACTIVIDAD DE REFORZAMIENTO */}
-      {isAdminReinforcementOpen && (
+      {isAdminReinforcementOpen && createPortal(
         <div style={{
           position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
           background: 'rgba(15, 23, 42, 0.7)', backdropFilter: 'blur(4px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 9999, padding: '1rem'
+          zIndex: 99999, padding: '1rem'
         }}>
           <div style={{
             background: '#ffffff', borderRadius: '16px', width: '100%', maxWidth: '920px',
@@ -4195,7 +4227,8 @@ export default function ClassDetail() {
               }}
             />
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
     </div>
