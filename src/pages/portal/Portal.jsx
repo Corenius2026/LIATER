@@ -705,7 +705,7 @@ function TeacherPortal({ getDiplomadoLink }) {
 
         let classQuery = supabase
           .from('class_sessions')
-          .select('*, diploma_programs(id, title, program_type, description), sessions(modules(diploma_programs(id, title, program_type, description))), subtopics(modules(diploma_programs(id, title, program_type, description)))')
+          .select('*, diploma_programs(id, title, program_type, description, is_published, status), subtopics(modules(diploma_programs(id, title, program_type, description, is_published, status)))')
           .order('class_date', { ascending: true });
 
         const orConditions = [];
@@ -719,10 +719,10 @@ function TeacherPortal({ getDiplomadoLink }) {
         let { data: classData, error: classErr } = await classQuery;
         
         if (classErr) {
-          // Fallback en caso de incompatibilidad con join de sessions/subtopics
+          // Fallback en caso de incompatibilidad con join de subtopics
           const fallbackQuery = supabase
             .from('class_sessions')
-            .select('*, diploma_programs(id, title, program_type, description)')
+            .select('*, diploma_programs(id, title, program_type, description, is_published, status)')
             .order('class_date', { ascending: true });
           if (orConditions.length > 0) {
             const { data: fbData } = await fallbackQuery.or(orConditions.join(','));
@@ -738,7 +738,7 @@ function TeacherPortal({ getDiplomadoLink }) {
           teacherClasses = classData.filter(c => {
             if (seen.has(c.id)) return false;
             seen.add(c.id);
-            const prog = c.diploma_programs || c.sessions?.modules?.diploma_programs || c.subtopics?.modules?.diploma_programs;
+            const prog = c.diploma_programs || c.subtopics?.modules?.diploma_programs;
             if (prog && (prog.is_published === false || prog.status === 'draft' || prog.status === 'disabled')) {
               return false;
             }
@@ -3153,7 +3153,7 @@ function AdminPortal({ getDiplomadoLink }) {
 
     try {
       // 1. Eliminar inscripciones vinculadas
-      await supabase.from('enrollments').delete().eq('diploma_id', program.id);
+      await supabase.from('enrollments').delete().eq('program_id', program.id);
 
       // 2. Eliminar tareas y cuestionarios vinculados
       try {
@@ -3167,10 +3167,8 @@ function AdminPortal({ getDiplomadoLink }) {
       await supabase.from('class_sessions').delete().eq('program_id', program.id);
 
       // 4. Eliminar sesiones y módulos del programa (cascada a sesiones y clases)
-      await supabase.from('sessions').delete().eq('program_id', program.id);
       await supabase.from('subtopics').delete().eq('program_id', program.id);
       await supabase.from('modules').delete().eq('program_id', program.id);
-      await supabase.from('modules').delete().eq('diploma_id', program.id);
 
       // 5. Eliminar el registro principal en diploma_programs
       const { error: deleteError } = await supabase

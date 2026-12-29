@@ -26,18 +26,10 @@ export async function fetchStudentPendingActivities(studentId, limit = 4) {
     // 1. OBTENER PROGRAMAS A LOS QUE ESTÁ INSCRITO EL ESTUDIANTE (SOLO PUBLICADOS)
     // -------------------------------------------------------------
     try {
-      let { data: enrollments, error: enrollErr } = await supabase
+      const { data: enrollments } = await supabase
         .from('enrollments')
         .select('program_id, diploma_programs(id, title, is_published, status)')
         .eq('student_id', studentId);
-
-      if (enrollErr || !enrollments || enrollments.length === 0) {
-        const { data: legacyEnrollments } = await supabase
-          .from('enrollments')
-          .select('diploma_id, diploma_programs(id, title, is_published, status)')
-          .eq('student_id', studentId);
-        enrollments = legacyEnrollments;
-      }
 
       if (enrollments) {
         programIds = enrollments
@@ -47,7 +39,7 @@ export async function fetchStudentPendingActivities(studentId, limit = 4) {
             return prog.is_published !== false && prog.status !== 'draft' && prog.status !== 'disabled';
           })
           .map(e => {
-            const pId = e.program_id || e.diploma_id;
+            const pId = e.program_id;
             if (pId) {
               programMap[pId] = e.diploma_programs?.title || 'Programa Inscrito';
               return pId;

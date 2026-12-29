@@ -200,27 +200,6 @@ export default function TeacherResources({ programId, programTitle = 'Programa A
         } catch {}
       }
 
-      // Intento C: sessions por program_id
-      try {
-        const { data: sProg } = await supabase
-          .from('sessions')
-          .select('id, title, order_index, module_id')
-          .eq('program_id', cleanProgramId)
-          .order('order_index', { ascending: true });
-        (sProg || []).forEach(s => {
-          if (!sessionsMap.has(String(s.id))) {
-            sessionsMap.set(String(s.id), {
-              id: String(s.id),
-              title: s.title || 'Sesión sin título',
-              orderIndex: s.order_index ?? 999,
-              moduleId: s.module_id,
-              moduleTitle: s.module_id ? (modMap[String(s.module_id)] || null) : null,
-              classIds: new Set()
-            });
-          }
-        });
-      } catch {}
-
       // Mapear clases
       classesData.forEach(cls => {
         const sId = cls.subtopic_id ? String(cls.subtopic_id) : (cls.session_id ? String(cls.session_id) : null);

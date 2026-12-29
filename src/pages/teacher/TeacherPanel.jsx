@@ -1456,26 +1456,14 @@ function ClasesTab() {
     if (!teacherId) return; // Esperar hasta tener el ID del profesor
     try {
       setLoading(true);
-      let data = [];
-      const { data: sData, error: sErr } = await supabase
+      const { data: fetchedData, error: fetchErr } = await supabase
         .from('class_sessions')
-        .select('*, sessions(id, title, order_index, module_id, modules(id, title, program_id)), meet_url, class_activities(id, is_published)')
+        .select('*, subtopics(id, title, order_index, module_id, modules(id, title, program_id)), meet_url, class_activities(id, is_published)')
         .eq('program_id', programId)
         .or(`teacher_id.eq.${teacherId},teacher_id.is.null`)
         .order('class_date', { ascending: true });
-
-      if (sErr) {
-        const { data: oldData, error: oldErr } = await supabase
-          .from('class_sessions')
-          .select('*, subtopics(id, title, module_id, modules(id, title, program_id)), meet_url, class_activities(id, is_published)')
-          .eq('program_id', programId)
-          .or(`teacher_id.eq.${teacherId},teacher_id.is.null`)
-          .order('class_date', { ascending: true });
-        if (oldErr) throw oldErr;
-        data = oldData || [];
-      } else {
-        data = sData || [];
-      }
+      if (fetchErr) throw fetchErr;
+      let data = fetchedData || [];
 
       // Enriquecer con class_activities para asegurar sincronización exacta
       const classIds = data.map(c => c.id);
@@ -3408,15 +3396,13 @@ function DudasTab() {
         }
 
         const sessionMap = {};
-        const { data: sRes } = await supabase.from('sessions').select('id, title, module_id');
         let subRes = [];
         try {
           const { data: st } = await supabase.from('subtopics').select('id, title, module_id');
           if (st) subRes = st;
         } catch (e) {}
 
-        const allSessions = [...(sRes || []), ...subRes];
-        allSessions.forEach(s => {
+        subRes.forEach(s => {
           sessionMap[s.id] = {
             id: s.id,
             title: s.title,
@@ -6287,8 +6273,7 @@ function ActividadesTab({ onChangeTab }) {
 
       setModules(modData || []);
 
-      // 2. Obtener clases asignadas al docente con jerarquía sessions / modules (o generales del programa)
-      let classes = [];
+      // 2. Obtener clases asignadas al docente con jerarquía subtopics / modules (o generales del programa)
       let classFilter = '';
       if (teacherProfileId) {
         classFilter = `teacher_id.eq.${teacherProfileId},teacher_id.is.null`;
@@ -6296,26 +6281,13 @@ function ActividadesTab({ onChangeTab }) {
 
       let classQuery = supabase
         .from('class_sessions')
-        .select('*, sessions(id, title, order_index, module_id, modules(id, title, program_id)), meet_url')
+        .select('*, subtopics(id, title, order_index, module_id, modules(id, title, program_id)), meet_url')
         .eq('program_id', programId);
       if (classFilter) classQuery = classQuery.or(classFilter);
       classQuery = classQuery.order('class_date', { ascending: true });
 
-      const { data: sData, error: sErr } = await classQuery;
-
-      if (sErr) {
-        // Fallback a esquema subtopics si aún existiera
-        let oldQuery = supabase
-          .from('class_sessions')
-          .select('*, subtopics(id, title, module_id, modules(id, title, program_id)), meet_url')
-          .eq('program_id', programId);
-        if (classFilter) oldQuery = oldQuery.or(classFilter);
-        oldQuery = oldQuery.order('class_date', { ascending: true });
-        const { data: oldData } = await oldQuery;
-        classes = oldData || [];
-      } else {
-        classes = sData || [];
-      }
+      const { data: fetchedData } = await classQuery;
+      const classes = fetchedData || [];
 
       const classIds = classes.map(c => c.id);
 

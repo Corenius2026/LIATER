@@ -4,7 +4,7 @@ import { AlertCircle, RotateCcw, Home } from 'lucide-react';
 class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
-    this.state = { hasError: false, error: null, errorInfo: null, showDetails: true };
+    this.state = { hasError: false, error: null, errorInfo: null, showDetails: false };
   }
 
   static getDerivedStateFromError(error) {
@@ -133,7 +133,7 @@ class ErrorBoundary extends React.Component {
               </button>
             </div>
 
-            {this.state.error && (
+            {isDev && this.state.error && (
               <div style={{ marginTop: '2rem', textAlign: 'left' }}>
                 <button
                   type="button"
@@ -148,7 +148,7 @@ class ErrorBoundary extends React.Component {
                     padding: 0
                   }}
                 >
-                  {this.state.showDetails ? 'Ocultar detalles técnicos' : 'Ver detalles técnicos (Dev Mode)'}
+                  {this.state.showDetails ? 'Ocultar detalles técnicos' : 'Ver detalles técnicos'}
                 </button>
 
                 {this.state.showDetails && (

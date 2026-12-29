@@ -130,19 +130,9 @@ export default function AdminPanel() {
         } catch {}
 
         try {
-          const { data, error } = await supabase.from('sessions').select('*').eq('program_id', cleanId).order('order_index', { ascending: true });
-          if (error) {
-            const { data: oldData } = await supabase.from('subtopics').select('*').eq('program_id', cleanId).order('order_index', { ascending: true });
-            sessionsData = oldData || [];
-          } else {
-            sessionsData = data || [];
-          }
-        } catch {
-          try {
-            const { data: oldData } = await supabase.from('subtopics').select('*').eq('program_id', cleanId).order('order_index', { ascending: true });
-            sessionsData = oldData || [];
-          } catch {}
-        }
+          const { data } = await supabase.from('subtopics').select('*').eq('program_id', cleanId).order('order_index', { ascending: true });
+          sessionsData = data || [];
+        } catch {}
 
         try {
           const { data } = await supabase.from('class_sessions').select('*, teacher_profiles(name)').eq('program_id', cleanId).order('class_date', { ascending: true });

@@ -35,19 +35,19 @@ function ModuleModal({ isOpen, onClose, onRefresh, programId, initialData, modul
     if (!title || !programId) { setError('El título y el programa son obligatorios.'); return; }
     const parsedOrder = parseInt(orderIndex) || 0;
     if (modules.some(m => m.order_index === parsedOrder && m.id !== initialData?.id)) {
-      setError(`Ya existe un modulo con el orden ${parsedOrder}.`);
+      setError(`Ya existe un módulo con el orden ${parsedOrder}.`);
       return;
     }
     setSubmitting(true);
     try {
-      const payload = { title, description, order_index: parsedOrder, program_id: programId, diploma_id: programId };
+      const payload = { title, description, order_index: parsedOrder, program_id: programId };
       let query = initialData?.id
         ? supabase.from('modules').update(payload).eq('id', initialData.id)
         : supabase.from('modules').insert([payload]);
       const { error: opError } = await query;
       if (opError) throw opError;
       onRefresh(); onClose();
-    } catch (err) { setError('Error al guardar modulo: ' + err.message); }
+    } catch (err) { setError('Error al guardar módulo: ' + err.message); }
     finally { setSubmitting(false); }
   };
 
@@ -55,7 +55,7 @@ function ModuleModal({ isOpen, onClose, onRefresh, programId, initialData, modul
     <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
       <div className="card" style={{ width: '100%', maxWidth: '450px', background: 'white', padding: '2rem', position: 'relative' }}>
         <button onClick={onClose} style={{ position: 'absolute', top: '1.25rem', right: '1.25rem', color: 'var(--text-muted)', background: 'none', border: 'none', cursor: 'pointer' }}><X size={20} /></button>
-        <h3 style={{ marginBottom: '1.5rem', fontWeight: 700 }}>{initialData?.id ? 'Editar Modulo' : 'Crear Modulo'}</h3>
+        <h3 style={{ marginBottom: '1.5rem', fontWeight: 700 }}>{initialData?.id ? 'Editar Módulo' : 'Crear Módulo'}</h3>
         {error && <div style={{ color: 'red', marginBottom: '1rem', fontSize: '0.85rem' }}>{error}</div>}
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <div>
@@ -71,7 +71,7 @@ function ModuleModal({ isOpen, onClose, onRefresh, programId, initialData, modul
             <textarea value={description} onChange={e => setDescription(e.target.value)} style={{ width: '100%', padding: '0.5rem', border: '1px solid var(--border-color)', borderRadius: '4px', minHeight: '80px' }} />
           </div>
           <button type="submit" disabled={submitting} className="btn btn-primary" style={{ marginTop: '1rem', width: '100%' }}>
-            {submitting ? 'Guardando...' : 'Guardar Modulo'}
+            {submitting ? 'Guardando...' : 'Guardar Módulo'}
           </button>
         </form>
       </div>
@@ -112,13 +112,10 @@ function SessionModal({ isOpen, onClose, onRefresh, programId, initialData, modu
       const effectiveModuleId = isCourse ? (moduleId || modules[0]?.id) : moduleId;
       const payload = { title, description, order_index: parseInt(orderIndex) || 0, program_id: programId };
       if (effectiveModuleId) payload.module_id = effectiveModuleId;
-      if (initialData?.id) {
-        const { error: e1 } = await supabase.from('sessions').update(payload).eq('id', initialData.id);
-        if (e1) await supabase.from('subtopics').update(payload).eq('id', initialData.id);
-      } else {
-        const { error: e2 } = await supabase.from('sessions').insert([payload]);
-        if (e2) await supabase.from('subtopics').insert([payload]);
-      }
+      const { error: opError } = initialData?.id
+        ? await supabase.from('subtopics').update(payload).eq('id', initialData.id)
+        : await supabase.from('subtopics').insert([payload]);
+      if (opError) throw opError;
       onRefresh(); onClose();
     } catch (err) { setError('Error al guardar sesión: ' + err.message); }
     finally { setSubmitting(false); }
@@ -137,7 +134,7 @@ function SessionModal({ isOpen, onClose, onRefresh, programId, initialData, modu
           </div>
           {!isCourse && (
             <div>
-              <label style={{ display: 'block', marginBottom: '4px', fontWeight: 500, fontSize: '0.85rem' }}>Modulo Asociado</label>
+              <label style={{ display: 'block', marginBottom: '4px', fontWeight: 500, fontSize: '0.85rem' }}>Módulo Asociado</label>
               <select value={moduleId} onChange={e => setModuleId(e.target.value)} style={{ width: '100%', padding: '0.5rem', border: '1px solid var(--border-color)', borderRadius: '4px' }}>
                 {modules.map(m => <option key={m.id} value={m.id}>{m.title}</option>)}
               </select>
@@ -567,7 +564,7 @@ export default function CourseBuilder({ modules, sessions, classes, teachers, pr
     if (sessions.some(s => s.module_id === m.id)) {
       alert('No se puede eliminar: tiene sesiones asociadas.'); return;
     }
-    setConfirmModal({ isOpen: true, title: 'Eliminar Modulo', message: `Eliminar "${m.title}"?`, loading: false,
+    setConfirmModal({ isOpen: true, title: 'Eliminar Módulo', message: `¿Eliminar "${m.title}"?`, loading: false,
       onConfirm: async () => { setConfirmModal(p => ({ ...p, loading: true })); await supabase.from('modules').delete().eq('id', m.id); closeConfirm(); onRefresh(); }
     });
   };
@@ -579,7 +576,6 @@ export default function CourseBuilder({ modules, sessions, classes, teachers, pr
     setConfirmModal({ isOpen: true, title: 'Eliminar Sesión', message: `¿Eliminar "${s.title}"?`, loading: false,
       onConfirm: async () => {
         setConfirmModal(p => ({ ...p, loading: true }));
-        await supabase.from('sessions').delete().eq('id', s.id);
         await supabase.from('subtopics').delete().eq('id', s.id);
         closeConfirm(); onRefresh();
       }
@@ -587,7 +583,7 @@ export default function CourseBuilder({ modules, sessions, classes, teachers, pr
   };
 
   const handleDeleteClass = (c) => {
-    setConfirmModal({ isOpen: true, title: 'Eliminar Clase', message: `Eliminar "${c.title}"?`, loading: false,
+    setConfirmModal({ isOpen: true, title: 'Eliminar Clase', message: `¿Eliminar "${c.title}"?`, loading: false,
       onConfirm: async () => { setConfirmModal(p => ({ ...p, loading: true })); await supabase.from('class_sessions').delete().eq('id', c.id); closeConfirm(); onRefresh(); }
     });
   };

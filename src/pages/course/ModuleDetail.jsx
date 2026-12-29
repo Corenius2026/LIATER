@@ -32,13 +32,7 @@ export default function ModuleDetail() {
           sRes
         ] = await Promise.all([
           supabase.from('modules').select('*').eq('id', id).maybeSingle(),
-          (async () => {
-            let res = await supabase.from('sessions').select('*').eq('module_id', id).order('order_index', { ascending: true });
-            if (res.error) {
-              res = await supabase.from('subtopics').select('*').eq('module_id', id).order('order_index', { ascending: true });
-            }
-            return res;
-          })()
+          supabase.from('subtopics').select('*').eq('module_id', id).order('order_index', { ascending: true })
         ]);
         
         if (modError) console.error('Error fetching module:', modError);
@@ -71,23 +65,11 @@ export default function ModuleDetail() {
           // 3. Obtener las clases si hay sesiones
           if (sessionsWithClasses.length > 0) {
             const sessionIds = sessionsWithClasses.map(s => s.id);
-            const formattedIds = sessionIds.map(id => `"${id}"`).join(',');
-            
-            let classesData = [];
-            const { data: cData, error: cError } = await supabase
+            const { data: cData } = await supabase
               .from('class_sessions')
               .select('*, teacher_profiles(name), class_activities(id, is_published)')
-              .or(`session_id.in.(${formattedIds}),subtopic_id.in.(${formattedIds})`);
-
-            if (cError) {
-              const { data: fallbackData } = await supabase
-                .from('class_sessions')
-                .select('*, teacher_profiles(name), class_activities(id, is_published)')
-                .in('subtopic_id', sessionIds);
-              classesData = fallbackData || [];
-            } else {
-              classesData = cData || [];
-            }
+              .in('subtopic_id', sessionIds);
+            const classesData = cData || [];
 
             // Agrupamos las clases dentro de su respectiva sesión
             sessionsWithClasses = sessionsWithClasses.map(session => ({

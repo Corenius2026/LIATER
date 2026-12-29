@@ -949,14 +949,7 @@ export default function ClassDetail() {
           if (parentSessionId) {
             secondaryPromises.push(
               (async () => {
-                let sessionData = null;
-                const { data: sData } = await supabase.from('sessions').select('module_id, modules(title)').eq('id', parentSessionId).maybeSingle();
-                if (sData) {
-                  sessionData = sData;
-                } else {
-                  const { data: subData } = await supabase.from('subtopics').select('module_id, modules(title)').eq('id', parentSessionId).maybeSingle();
-                  sessionData = subData;
-                }
+                const { data: sessionData } = await supabase.from('subtopics').select('module_id, modules(title)').eq('id', parentSessionId).maybeSingle();
                 if (sessionData) {
                   setModuleId(sessionData.module_id);
                   if (sessionData.modules?.title) {

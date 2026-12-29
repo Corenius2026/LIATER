@@ -12,6 +12,7 @@ export default function Home() {
 
   useEffect(() => {
     async function fetchFeatured() {
+      const isVisible = (p) => p.is_published !== false && p.status !== 'draft' && p.status !== 'disabled';
       try {
         // Obtenemos los programas y la cantidad de inscritos (enrollments)
         const { data, error } = await supabase
@@ -20,12 +21,14 @@ export default function Home() {
         
         if (error) throw error;
         
-        // Ordenamos en memoria por cantidad de inscritos (descendente)
-        const sortedPrograms = (data || []).sort((a, b) => {
-          const countA = a.enrollments?.[0]?.count || 0;
-          const countB = b.enrollments?.[0]?.count || 0;
-          return countB - countA;
-        });
+        // Filtramos solo programas publicados y ordenamos por cantidad de inscritos (descendente)
+        const sortedPrograms = (data || [])
+          .filter(isVisible)
+          .sort((a, b) => {
+            const countA = a.enrollments?.[0]?.count || 0;
+            const countB = b.enrollments?.[0]?.count || 0;
+            return countB - countA;
+          });
 
         // Tomamos los 3 más populares
         setFeaturedModules(sortedPrograms.slice(0, 3));
@@ -33,8 +36,8 @@ export default function Home() {
         console.error('Error al cargar programas destacados:', err.message);
         // Fallback en caso de que falle la relación de enrollments
         try {
-          const fallback = await supabase.from('diploma_programs').select('*').limit(3);
-          if (fallback.data) setFeaturedModules(fallback.data);
+          const fallback = await supabase.from('diploma_programs').select('*');
+          if (fallback.data) setFeaturedModules(fallback.data.filter(isVisible).slice(0, 3));
         } catch (fallbackErr) {
           console.warn('Fallback de programas destacados también falló:', fallbackErr);
         }
@@ -50,7 +53,7 @@ export default function Home() {
       <PublicNavbar />
 
       {/* --- HERO SECTION --- */}
-      <section style={{
+      <section id="inicio" style={{
         position: 'relative',
         minHeight: '92vh',
         display: 'flex',
@@ -151,14 +154,26 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="grid-3">
+          <div
+            className="grid-3"
+            style={!loadingModules && featuredModules.length > 0 && featuredModules.length < 3
+              ? { gridTemplateColumns: `repeat(${featuredModules.length}, minmax(280px, 380px))`, justifyContent: 'center' }
+              : undefined}
+          >
             {loadingModules ? (
               Array.from({ length: 3 }).map((_, i) => (
                 <div key={i} className="card skeleton" style={{ height: '240px' }}></div>
               ))
             ) : featuredModules.length > 0 ? (
-              featuredModules.map((mod, idx) => {
-                const tag = mod.program_type === 'diploma' ? 'Diplomado' : (mod.program_type === 'course' ? 'Curso Corto' : 'Programa');
+              featuredModules.map((mod) => {
+                const rawType = (mod.program_type || '').toLowerCase();
+                const tag = rawType === 'curso' || rawType === 'course'
+                  ? 'Curso Corto'
+                  : rawType === 'taller'
+                    ? 'Taller'
+                    : rawType === 'diplomado' || rawType === 'diploma'
+                      ? 'Diplomado'
+                      : 'Programa';
                 
                 return (
                   <div key={mod.id} className="card" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>

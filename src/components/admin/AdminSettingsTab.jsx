@@ -137,7 +137,7 @@ export default function AdminSettingsTab() {
 
     try {
       // 1. Eliminar inscripciones vinculadas
-      await supabase.from('enrollments').delete().eq('diploma_id', programId);
+      await supabase.from('enrollments').delete().eq('program_id', programId);
 
       // 2. Eliminar tareas y cuestionarios vinculados
       try {
@@ -150,9 +150,9 @@ export default function AdminSettingsTab() {
       // 3. Eliminar clases vinculadas
       await supabase.from('class_sessions').delete().eq('program_id', programId);
 
-      // 4. Eliminar módulos del programa (cascada a subtemas y clases)
+      // 4. Eliminar sesiones/subtemas y módulos del programa
+      await supabase.from('subtopics').delete().eq('program_id', programId);
       await supabase.from('modules').delete().eq('program_id', programId);
-      await supabase.from('modules').delete().eq('diploma_id', programId);
 
       // 5. Eliminar el programa principal
       const { error: deleteError } = await supabase

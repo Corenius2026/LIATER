@@ -231,27 +231,6 @@ export default function CourseResources() {
         } catch {}
       }
 
-      // Intento C: sessions por program_id (si existe la tabla sessions)
-      try {
-        const { data: sProg } = await supabase
-          .from('sessions')
-          .select('id, title, order_index, module_id')
-          .eq('program_id', cleanProgramId)
-          .order('order_index', { ascending: true });
-        (sProg || []).forEach(s => {
-          if (!sessionsMap.has(String(s.id))) {
-            sessionsMap.set(String(s.id), {
-              id: String(s.id),
-              title: s.title || 'Sesión sin título',
-              orderIndex: s.order_index ?? 999,
-              moduleId: s.module_id,
-              moduleTitle: s.module_id ? (modMap[String(s.module_id)] || null) : null,
-              classIds: new Set()
-            });
-          }
-        });
-      } catch {}
-
       // Intento D: IDs de sesión referenciados directamente por las clases cargadas
       const referencedSessionIds = Array.from(new Set(
         classesData
@@ -274,25 +253,6 @@ export default function CourseResources() {
               moduleTitle: s.module_id ? (modMap[String(s.module_id)] || null) : null,
               classIds: new Set()
             });
-          });
-        } catch {}
-
-        try {
-          const { data: missingSess } = await supabase
-            .from('sessions')
-            .select('id, title, order_index, module_id')
-            .in('id', referencedSessionIds);
-          (missingSess || []).forEach(s => {
-            if (!sessionsMap.has(String(s.id))) {
-              sessionsMap.set(String(s.id), {
-                id: String(s.id),
-                title: s.title || 'Sesión sin título',
-                orderIndex: s.order_index ?? 999,
-                moduleId: s.module_id,
-                moduleTitle: s.module_id ? (modMap[String(s.module_id)] || null) : null,
-                classIds: new Set()
-              });
-            }
           });
         } catch {}
       }
