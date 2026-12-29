@@ -58,9 +58,10 @@ const AdminPanel = React.lazy(() => import('./pages/admin/AdminPanel'));
 const UserManagement = React.lazy(() => import('./pages/admin/UserManagement'));
 const TeacherPanel = React.lazy(() => import('./pages/teacher/TeacherPanel'));
 
-// 5. Foro
+// 5. Foro y Biblioteca de Preguntas
 const Forum       = React.lazy(() => import('./pages/forum/Forum'));
 const ForumThread = React.lazy(() => import('./pages/forum/ForumThread'));
+const QuestionBank = React.lazy(() => import('./pages/questionBank/QuestionBank'));
 
 // --- Importación de Estilos Globales ---
 import './App.css';
@@ -127,6 +128,7 @@ function App() {
               <Route path="/grupos/:programId" element={<CourseGroups />} />
               <Route path="/users" element={<ProtectedRoute allowedRoles={['admin']}><UserManagement /></ProtectedRoute>} />
               <Route path="/communications" element={<ProtectedRoute allowedRoles={['admin']}><Communications /></ProtectedRoute>} />
+              <Route path="/biblioteca-preguntas" element={<ProtectedRoute allowedRoles={['teacher', 'admin']}><QuestionBank /></ProtectedRoute>} />
 
               {/* --- RUTAS DEL FORO POR PROGRAMA --- */}
               <Route path="/foro/:programId" element={<Forum />} />

@@ -244,6 +244,7 @@ CREATE TABLE IF NOT EXISTS public.activity_questions (
   activity_id uuid NOT NULL,
   text text NOT NULL,
   explanation text,
+  source_bank_question_id uuid,
   question_type character varying NOT NULL CHECK (question_type::text = ANY (ARRAY['single_choice'::character varying, 'true_false'::character varying]::text[])),
   order_num integer NOT NULL DEFAULT 0,
   created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
@@ -519,6 +520,49 @@ CREATE POLICY "announcements_teacher_read"
     AND (target_role IS NULL OR target_role = 'all' OR target_role = 'teacher')
     AND (program_id IS NULL OR public.is_teacher_in_program(program_id))
   );
+
+-- ========================================================================================
+-- BIBLIOTECA / REPOSITORIO DE PREGUNTAS (Bancos Personales y Mesas Compartidas)
+-- ========================================================================================
+
+CREATE TABLE IF NOT EXISTS public.question_bank_folders (
+  id uuid NOT NULL DEFAULT uuid_generate_v4(),
+  owner_id uuid NOT NULL,
+  created_by uuid,
+  name character varying(160) NOT NULL,
+  description text,
+  scope character varying(20) NOT NULL DEFAULT 'personal'::character varying
+    CHECK (scope::text = ANY (ARRAY['personal'::character varying, 'shared'::character varying]::text[])),
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT question_bank_folders_pkey PRIMARY KEY (id),
+  CONSTRAINT question_bank_folders_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES public.users_profile(id) ON DELETE CASCADE,
+  CONSTRAINT question_bank_folders_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users_profile(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS public.question_bank_items (
+  id uuid NOT NULL DEFAULT uuid_generate_v4(),
+  owner_id uuid NOT NULL,
+  created_by uuid,
+  folder_id uuid,
+  scope character varying(20) NOT NULL DEFAULT 'personal'::character varying
+    CHECK (scope::text = ANY (ARRAY['personal'::character varying, 'shared'::character varying]::text[])),
+  question_type character varying(30) NOT NULL DEFAULT 'single_choice'::character varying
+    CHECK (question_type::text = ANY (ARRAY['single_choice'::character varying, 'true_false'::character varying]::text[])),
+  text text NOT NULL,
+  options jsonb NOT NULL DEFAULT '[]'::jsonb,
+  explanation text,
+  difficulty character varying(20) NOT NULL DEFAULT 'intermediate'::character varying
+    CHECK (difficulty::text = ANY (ARRAY['basic'::character varying, 'intermediate'::character varying, 'advanced'::character varying]::text[])),
+  tags text[] NOT NULL DEFAULT '{}'::text[],
+  is_archived boolean NOT NULL DEFAULT false,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT question_bank_items_pkey PRIMARY KEY (id),
+  CONSTRAINT question_bank_items_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES public.users_profile(id) ON DELETE CASCADE,
+  CONSTRAINT question_bank_items_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users_profile(id) ON DELETE SET NULL,
+  CONSTRAINT question_bank_items_folder_id_fkey FOREIGN KEY (folder_id) REFERENCES public.question_bank_folders(id) ON DELETE SET NULL
+);
 
 
 

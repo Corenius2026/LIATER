@@ -4185,15 +4185,76 @@ export default function ClassDetail() {
             animation: 'fadeSlideUp 0.3s ease-out'
           }}>
             <button
-              onClick={() => {
+              onClick={async () => {
                 setIsAdminReinforcementOpen(false);
-                // Refrescar actividad para actualizar la vista de estudiante
-                supabase.from('class_activities').select('*').eq('class_id', id).order('created_at', { ascending: false }).then(({ data }) => {
-                  if (data && data.length > 0) {
-                    setActivityConfig(data[0]);
-                    setActivityState(data[0].is_published ? 'no_iniciada' : 'no_configurada');
+                // Refrescar actividad formateada sin recargar el reproductor de video
+                try {
+                  let query = supabase
+                    .from('class_activities')
+                    .select(`
+                      *,
+                      activity_questions (
+                        *,
+                        question_options (*),
+                        question_correct_answers (correct_option_id)
+                      )
+                    `)
+                    .eq('class_id', id);
+
+                  const userRole = currentUser?.role;
+                  if (userRole !== 'admin' && userRole !== 'teacher') {
+                    query = query.eq('is_published', true);
                   }
-                });
+
+                  const { data } = await query.order('created_at', { ascending: false }).limit(1);
+                  const actData = data?.[0];
+                  if (actData) {
+                    const qList = actData.activity_questions || [];
+                    const formattedQuestions = qList
+                      .slice()
+                      .sort((a, b) => (a.order_num || 0) - (b.order_num || 0))
+                      .map(q => {
+                        const correctOptFromJoin = Array.isArray(q.question_correct_answers)
+                          ? q.question_correct_answers[0]?.correct_option_id
+                          : q.question_correct_answers?.correct_option_id;
+                        return {
+                          id: q.id,
+                          type: q.question_type,
+                          statement: q.text,
+                          explanation: q.explanation || null,
+                          sourceBasis: q.source_basis || null,
+                          options: (q.question_options || [])
+                            .slice()
+                            .sort((a, b) => (a.order_num || 0) - (b.order_num || 0))
+                            .map(o => ({ id: o.id, text: o.text })),
+                          correctOptionId: correctOptFromJoin || null,
+                        };
+                      });
+
+                    setActivityConfig({
+                      id: actData.id,
+                      title: actData.title,
+                      description: actData.description,
+                      due_date: actData.due_date || null,
+                      estimatedTimeMinutes: 10,
+                      maxAttempts: actData.max_attempts ?? 1,
+                      isMandatory: actData.is_mandatory,
+                      questions: formattedQuestions,
+                    });
+
+                    if (actData.is_published && formattedQuestions.length > 0) {
+                      const isExpired = actData.due_date ? new Date(actData.due_date) < new Date() : false;
+                      setActivityState(prev => (prev === 'completada' ? prev : (isExpired ? 'vencida' : 'no_iniciada')));
+                    } else {
+                      setActivityState('no_configurada');
+                    }
+                  } else {
+                    setActivityConfig(null);
+                    setActivityState('no_configurada');
+                  }
+                } catch (err) {
+                  console.warn('Error refrescando actividad al cerrar modal:', err);
+                }
               }}
               style={{
                 position: 'absolute', top: '1.25rem', right: '1.25rem',

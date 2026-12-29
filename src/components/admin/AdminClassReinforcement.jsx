@@ -1,17 +1,46 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
+import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabaseClient';
+import QuestionBankPickerModal from '@/components/common/QuestionBankPickerModal';
+import {
+  fetchQuestionBankData,
+  fetchBankTeachers,
+  createBankQuestion,
+} from '@/services/questionBankService';
 import { 
   Plus, Trash2, Edit2, CheckCircle2, AlertTriangle, PlayCircle, 
   GripVertical, Save, FileText, Check, RefreshCw, 
   Presentation, ChevronDown, ChevronUp, 
-  Layers, HelpCircle, ArrowRight, Calendar, Clock, RotateCcw
+  Layers, HelpCircle, ArrowRight, Calendar, Clock, RotateCcw,
+  Library, BookmarkPlus, X
 } from 'lucide-react';
 import { toLocalDatetimeString, parseLocalDatetime, formatClassDate } from '@/utils/dateUtils';
 
 export default function AdminClassReinforcement({ classId }) {
+  const { currentUser } = useAuth();
+  const isAdmin = currentUser?.role === 'admin';
+  const userId = currentUser?.id;
+
   const [loading, setLoading] = useState(true);
   const [activity, setActivity] = useState(null);
   const [questions, setQuestions] = useState([]);
+
+  // Biblioteca de Preguntas
+  const [bankPickerOpen, setBankPickerOpen] = useState(false);
+  const [saveToBankQuestion, setSaveToBankQuestion] = useState(null);
+  const [bankFolders, setBankFolders] = useState([]);
+  const [bankTeachers, setBankTeachers] = useState([]);
+  const [bankMigrationMissing, setBankMigrationMissing] = useState(false);
+  const [saveToBankForm, setSaveToBankForm] = useState({
+    scope: 'personal',
+    ownerId: '',
+    folderId: '',
+    difficulty: 'intermediate',
+    tagsInput: '',
+  });
+  const [savingToBank, setSavingToBank] = useState(false);
+  const [saveToBankError, setSaveToBankError] = useState('');
   
   const [saving, setSaving] = useState(false);
   const [savingQuestions, setSavingQuestions] = useState(false);
@@ -544,6 +573,223 @@ export default function AdminClassReinforcement({ classId }) {
   };
 
   const handleSaveQuestions = saveActivityInfo;
+
+  const existingBankQuestionIds = useMemo(() => {
+    const s = new Set();
+    questions.forEach(q => {
+      if (q.source_bank_question_id) s.add(q.source_bank_question_id);
+    });
+    return s;
+  }, [questions]);
+
+  const handleImportFromBank = async (bankItems) => {
+    if (!Array.isArray(bankItems) || bankItems.length === 0) return;
+    setError('');
+    setSuccess('');
+
+    // 1. Asegurar que exista la fila en class_activities
+    let targetAct = activity;
+    if (!targetAct || !targetAct.id || String(targetAct.id).startsWith('temp-')) {
+      const { data: existingAct } = await supabase
+        .from('class_activities')
+        .select('*')
+        .eq('class_id', classId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (existingAct) {
+        targetAct = existingAct;
+      } else {
+        const insertPayload = {
+          class_id: classId,
+          title: localActivity.title || 'Actividad de Reforzamiento',
+          description: localActivity.description || '',
+          is_mandatory: false,
+          max_attempts: 1,
+          due_date: localActivity.due_date ? parseLocalDatetime(localActivity.due_date) : null,
+          is_published: false,
+        };
+        let { data: newAct, error: createErr } = await supabase
+          .from('class_activities')
+          .insert([insertPayload])
+          .select()
+          .single();
+        if (createErr && (createErr.code === '42703' || createErr.message?.includes('due_date'))) {
+          delete insertPayload.due_date;
+          const retry = await supabase.from('class_activities').insert([insertPayload]).select().single();
+          newAct = retry.data;
+          createErr = retry.error;
+        }
+        if (createErr) throw createErr;
+        targetAct = newAct;
+      }
+      setActivity(targetAct);
+    }
+
+    // 2. Insertar copias (snapshots) en activity_questions + opciones + correcta
+    const baseOrder = questions.length;
+    const imported = [];
+
+    for (let i = 0; i < bankItems.length; i++) {
+      const item = bankItems[i];
+      const qType = item.question_type === 'true_false' ? 'true_false' : 'single_choice';
+      const qPayload = {
+        activity_id: targetAct.id,
+        text: item.text || 'Sin enunciado',
+        question_type: qType,
+        order_num: baseOrder + i,
+        explanation: item.explanation || null,
+        source_bank_question_id: item.id,
+      };
+
+      let { data: insertedQ, error: qErr } = await supabase
+        .from('activity_questions')
+        .insert([qPayload])
+        .select()
+        .single();
+
+      if (qErr && (
+        qErr.code === 'PGRST204' ||
+        qErr.code === '42703' ||
+        qErr.message?.includes('explanation') ||
+        qErr.message?.includes('source_bank_question_id')
+      )) {
+        const fallbackPayload = {
+          activity_id: targetAct.id,
+          text: item.text || 'Sin enunciado',
+          question_type: qType,
+          order_num: baseOrder + i,
+        };
+        const retry = await supabase.from('activity_questions').insert([fallbackPayload]).select().single();
+        insertedQ = retry.data;
+        qErr = retry.error;
+      }
+
+      if (qErr) throw qErr;
+
+      const rawOpts = Array.isArray(item.options) && item.options.length > 0
+        ? item.options
+        : (qType === 'true_false'
+          ? [{ text: 'Verdadero', is_correct: true }, { text: 'Falso', is_correct: false }]
+          : [{ text: 'Opción 1', is_correct: true }, { text: 'Opción 2', is_correct: false }]);
+
+      const optsPayload = rawOpts.map((o, oi) => ({
+        question_id: insertedQ.id,
+        text: o.text || `Opción ${oi + 1}`,
+        order_num: oi,
+      }));
+
+      const { data: insertedOpts, error: optErr } = await supabase
+        .from('question_options')
+        .insert(optsPayload)
+        .select();
+
+      if (optErr) throw optErr;
+
+      const correctIdx = rawOpts.findIndex(o => Boolean(o.is_correct));
+      const realCorrectOptId = insertedOpts?.[correctIdx >= 0 ? correctIdx : 0]?.id || null;
+
+      if (realCorrectOptId) {
+        await supabase
+          .from('question_correct_answers')
+          .upsert({ question_id: insertedQ.id, correct_option_id: realCorrectOptId }, { onConflict: 'question_id' });
+      }
+
+      imported.push({
+        ...insertedQ,
+        explanation: insertedQ.explanation ?? item.explanation ?? '',
+        source_bank_question_id: insertedQ.source_bank_question_id ?? item.id,
+        options: (insertedOpts || []).sort((a, b) => a.order_num - b.order_num),
+        correctOptionId: realCorrectOptId,
+      });
+    }
+
+    setQuestions(prev => [...prev, ...imported]);
+    setSuccess(`✓ ${imported.length} ${imported.length === 1 ? 'pregunta importada' : 'preguntas importadas'} desde la Biblioteca.`);
+    setTimeout(() => setSuccess(''), 5000);
+  };
+
+  const openSaveToBankModal = async (q) => {
+    setSaveToBankQuestion(q);
+    setSaveToBankError('');
+    setSaveToBankForm({
+      scope: 'personal',
+      ownerId: userId || '',
+      folderId: '',
+      difficulty: 'intermediate',
+      tagsInput: '',
+    });
+    const [bankRes, teacherList] = await Promise.all([
+      fetchQuestionBankData(),
+      isAdmin ? fetchBankTeachers() : Promise.resolve([]),
+    ]);
+    setBankMigrationMissing(Boolean(bankRes.migrationMissing));
+    setBankFolders(bankRes.folders || []);
+    setBankTeachers(teacherList || []);
+  };
+
+  const availableSaveFolders = useMemo(() => {
+    return bankFolders.filter(f => {
+      if (f.scope !== saveToBankForm.scope) return false;
+      if (saveToBankForm.scope === 'personal') {
+        const owner = isAdmin ? (saveToBankForm.ownerId || userId) : userId;
+        return f.owner_id === owner;
+      }
+      return isAdmin || f.owner_id === userId;
+    });
+  }, [bankFolders, saveToBankForm.scope, saveToBankForm.ownerId, isAdmin, userId]);
+
+  const handleConfirmSaveToBank = async (e) => {
+    e.preventDefault();
+    if (!saveToBankQuestion) return;
+    setSaveToBankError('');
+    setSavingToBank(true);
+    try {
+      const targetOwnerId = isAdmin ? (saveToBankForm.ownerId || userId) : userId;
+      const opts = (saveToBankQuestion.options || []).map(o => ({
+        text: o.text || '',
+        is_correct: String(o.id) === String(saveToBankQuestion.correctOptionId),
+      }));
+      const folderValid = availableSaveFolders.some(f => f.id === saveToBankForm.folderId);
+
+      const created = await createBankQuestion({
+        ownerId: targetOwnerId,
+        createdBy: userId,
+        folderId: folderValid ? saveToBankForm.folderId : null,
+        scope: saveToBankForm.scope,
+        questionType: saveToBankQuestion.question_type || 'single_choice',
+        text: saveToBankQuestion.text,
+        options: opts,
+        explanation: saveToBankQuestion.explanation || '',
+        difficulty: saveToBankForm.difficulty,
+        tags: saveToBankForm.tagsInput,
+      });
+
+      // Enlazar trazabilidad en la pregunta de la clase si es posible
+      if (created?.id && !String(saveToBankQuestion.id).startsWith('temp-')) {
+        await supabase
+          .from('activity_questions')
+          .update({ source_bank_question_id: created.id })
+          .eq('id', saveToBankQuestion.id);
+      }
+
+      setQuestions(prev =>
+        prev.map(item =>
+          item.id === saveToBankQuestion.id
+            ? { ...item, source_bank_question_id: created.id }
+            : item
+        )
+      );
+      setSaveToBankQuestion(null);
+      setSuccess('✓ Pregunta guardada en la Biblioteca para reutilizarla en futuras clases.');
+      setTimeout(() => setSuccess(''), 5000);
+    } catch (err) {
+      setSaveToBankError(err.message || 'No se pudo guardar en la Biblioteca.');
+    } finally {
+      setSavingToBank(false);
+    }
+  };
 
   const addQuestion = async (type) => {
     let currentAct = activity;
@@ -1362,6 +1608,27 @@ export default function AdminClassReinforcement({ classId }) {
                 </>
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => setBankPickerOpen(true)}
+              className="btn"
+              style={{
+                fontSize: '0.8rem',
+                padding: '0.5rem 0.9rem',
+                background: 'var(--navy)',
+                color: '#ffffff',
+                fontWeight: 700,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                border: 'none',
+                borderRadius: '6px',
+                boxShadow: '0 2px 6px rgba(20, 33, 61, 0.2)'
+              }}
+              title="Importar preguntas reutilizables desde la Biblioteca de Preguntas"
+            >
+              <Library size={14} color="var(--gold)" /> Elegir de Biblioteca
+            </button>
             <button onClick={() => addQuestion('single_choice')} className="btn btn-secondary" style={{ fontSize: '0.8rem', padding: '0.5rem 0.8rem' }}>
               <Plus size={14} style={{ marginRight: '0.3rem' }}/> Opción Múltiple
             </button>
@@ -1391,9 +1658,50 @@ export default function AdminClassReinforcement({ classId }) {
                       style={{ flex: 1, padding: '0.5rem', border: '1px solid #cbd5e1', borderRadius: '4px', minHeight: '60px', fontFamily: 'inherit', resize: 'vertical' }}
                     />
                   </div>
-                  <button onClick={() => deleteQuestion(q.id)} className="btn-icon del" title="Eliminar Pregunta" style={{ padding: '0.5rem' }}>
-                    <Trash2 size={16} />
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexShrink: 0 }}>
+                    {q.source_bank_question_id ? (
+                      <span
+                        title="Vinculada desde la Biblioteca de Preguntas"
+                        style={{
+                          fontSize: '0.68rem',
+                          fontWeight: 700,
+                          color: '#0369a1',
+                          background: '#e0f2fe',
+                          padding: '3px 8px',
+                          borderRadius: '999px',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '3px',
+                        }}
+                      >
+                        <Library size={11} /> En Biblioteca
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openSaveToBankModal(q)}
+                        title="Guardar copia en la Biblioteca de Preguntas"
+                        style={{
+                          padding: '0.38rem 0.6rem',
+                          borderRadius: '6px',
+                          border: '1px solid #cbd5e1',
+                          background: '#ffffff',
+                          color: 'var(--navy)',
+                          fontSize: '0.73rem',
+                          fontWeight: 600,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <BookmarkPlus size={13} color="var(--gold-dark)" /> Guardar en Biblioteca
+                      </button>
+                    )}
+                    <button onClick={() => deleteQuestion(q.id)} className="btn-icon del" title="Eliminar Pregunta" style={{ padding: '0.5rem' }}>
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
                 </div>
 
                 <div style={{ padding: '1rem' }}>
@@ -1550,6 +1858,180 @@ export default function AdminClassReinforcement({ classId }) {
           </div>
         )}
       </div>
+
+      {/* Selector de Biblioteca de Preguntas */}
+      <QuestionBankPickerModal
+        isOpen={bankPickerOpen}
+        onClose={() => setBankPickerOpen(false)}
+        classId={classId}
+        existingBankQuestionIds={existingBankQuestionIds}
+        onImportQuestions={handleImportFromBank}
+      />
+
+      {/* Modal rápido: Guardar pregunta manual en la Biblioteca */}
+      {saveToBankQuestion && createPortal(
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.72)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 100001,
+            padding: '1rem',
+          }}
+          onClick={() => setSaveToBankQuestion(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: '#ffffff',
+              borderRadius: '14px',
+              width: '100%',
+              maxWidth: '460px',
+              padding: '1.5rem',
+              boxShadow: '0 22px 48px rgba(0,0,0,0.3)',
+              position: 'relative',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setSaveToBankQuestion(null)}
+              aria-label="Cerrar"
+              style={{
+                position: 'absolute',
+                top: '1rem',
+                right: '1rem',
+                background: '#f1f5f9',
+                borderRadius: '50%',
+                width: '30px',
+                height: '30px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#64748b',
+              }}
+            >
+              <X size={16} />
+            </button>
+
+            <h3 style={{ margin: '0 0 0.25rem', fontSize: '1.1rem', fontWeight: 800, color: 'var(--navy)' }}>
+              Guardar en Biblioteca de Preguntas
+            </h3>
+            <p style={{ margin: '0 0 1rem', fontSize: '0.78rem', color: '#64748b' }}>
+              "{(saveToBankQuestion.text || '').slice(0, 95)}{(saveToBankQuestion.text || '').length > 95 ? '...' : ''}"
+            </p>
+
+            {bankMigrationMissing ? (
+              <div style={{ background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', padding: '0.75rem', borderRadius: '8px', fontSize: '0.8rem' }}>
+                Ejecuta la migración <code>20261229010000_create_question_bank_system.sql</code> en Supabase SQL Editor para habilitar la Biblioteca.
+              </div>
+            ) : (
+              <form onSubmit={handleConfirmSaveToBank} style={{ display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
+                {saveToBankError && (
+                  <div style={{ background: '#fef2f2', border: '1px solid #fca5a5', color: '#991b1b', padding: '0.55rem 0.75rem', borderRadius: '8px', fontSize: '0.78rem' }}>
+                    {saveToBankError}
+                  </div>
+                )}
+
+                <div>
+                  <label htmlFor="stb-scope" style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, color: 'var(--navy)', marginBottom: '0.25rem' }}>
+                    Alcance
+                  </label>
+                  <select
+                    id="stb-scope"
+                    value={saveToBankForm.scope}
+                    onChange={(e) => setSaveToBankForm(prev => ({ ...prev, scope: e.target.value, folderId: '' }))}
+                    style={{ width: '100%', padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', borderRadius: '8px', background: '#fff' }}
+                  >
+                    <option value="personal">Personal</option>
+                    <option value="shared">Mesa Compartida</option>
+                  </select>
+                </div>
+
+                {isAdmin && saveToBankForm.scope === 'personal' && (
+                  <div>
+                    <label htmlFor="stb-owner" style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, color: 'var(--navy)', marginBottom: '0.25rem' }}>
+                      Profesor propietario
+                    </label>
+                    <select
+                      id="stb-owner"
+                      value={saveToBankForm.ownerId}
+                      onChange={(e) => setSaveToBankForm(prev => ({ ...prev, ownerId: e.target.value, folderId: '' }))}
+                      style={{ width: '100%', padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', borderRadius: '8px', background: '#fff' }}
+                    >
+                      <option value={userId}>Administrador (Mi cuenta)</option>
+                      {bankTeachers.map(t => (
+                        <option key={t.id} value={t.id}>{t.full_name || t.email}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div>
+                  <label htmlFor="stb-folder" style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, color: 'var(--navy)', marginBottom: '0.25rem' }}>
+                    Carpeta (opcional)
+                  </label>
+                  <select
+                    id="stb-folder"
+                    value={saveToBankForm.folderId}
+                    onChange={(e) => setSaveToBankForm(prev => ({ ...prev, folderId: e.target.value }))}
+                    style={{ width: '100%', padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', borderRadius: '8px', background: '#fff' }}
+                  >
+                    <option value="">Sin carpeta</option>
+                    {availableSaveFolders.map(f => (
+                      <option key={f.id} value={f.id}>{f.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+                  <div>
+                    <label htmlFor="stb-diff" style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, color: 'var(--navy)', marginBottom: '0.25rem' }}>
+                      Dificultad
+                    </label>
+                    <select
+                      id="stb-diff"
+                      value={saveToBankForm.difficulty}
+                      onChange={(e) => setSaveToBankForm(prev => ({ ...prev, difficulty: e.target.value }))}
+                      style={{ width: '100%', padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', borderRadius: '8px', background: '#fff' }}
+                    >
+                      <option value="basic">Básica</option>
+                      <option value="intermediate">Intermedia</option>
+                      <option value="advanced">Avanzada</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="stb-tags" style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, color: 'var(--navy)', marginBottom: '0.25rem' }}>
+                      Etiquetas
+                    </label>
+                    <input
+                      id="stb-tags"
+                      type="text"
+                      value={saveToBankForm.tagsInput}
+                      onChange={(e) => setSaveToBankForm(prev => ({ ...prev, tagsInput: e.target.value }))}
+                      placeholder="tema1, norma"
+                      style={{ width: '100%', padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', borderRadius: '8px' }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.35rem' }}>
+                  <button type="button" onClick={() => setSaveToBankQuestion(null)} className="btn btn-outline">
+                    Cancelar
+                  </button>
+                  <button type="submit" disabled={savingToBank} className="btn btn-primary">
+                    {savingToBank ? 'Guardando...' : 'Guardar en Biblioteca'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>,
+        document.body
+      )}
 
       {/* Indicador flotante con animación durante publicación / despublicación */}
       {publishLoading && (

@@ -10,7 +10,7 @@ import {
   Home, BookOpen, Users, LogOut, Settings, LayoutDashboard,
   GraduationCap, UserCircle, HelpCircle, ListTree, ArrowLeft,
   Video, FileText, Megaphone, CalendarDays, MessageSquare, BarChart2,
-  Paperclip, MessagesSquare
+  Paperclip, MessagesSquare, Library
 } from 'lucide-react';
 import unalPillLogo from '@/assets/unal-pill-logo.png';
 
@@ -40,7 +40,7 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
   }, [location.pathname]);
 
   // Lista de rutas donde NO se debe mostrar el menú específico del curso
-  const globalRoutes = ['/portal', '/perfil', '/soporte', '/users', '/communications'];
+  const globalRoutes = ['/portal', '/perfil', '/soporte', '/users', '/communications', '/biblioteca-preguntas'];
   const isGlobalRoute = globalRoutes.includes(location.pathname);
 
   const handleLogout = () => {
@@ -224,6 +224,16 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
                   </NavLink>
 
                   <NavLink
+                    to="/biblioteca-preguntas"
+                    className={() => location.pathname === '/biblioteca-preguntas' ? 'nav-item active' : 'nav-item'}
+                    aria-current={location.pathname === '/biblioteca-preguntas' ? 'page' : undefined}
+                    onClick={() => { if (onCloseMobile) onCloseMobile(); }}
+                  >
+                    <Library size={18} />
+                    <span>Biblioteca de Preguntas</span>
+                  </NavLink>
+
+                  <NavLink
                     to={`/dashboard/profesor/${teacherProgId}?tab=dudas`}
                     className={() => (currentTab === 'dudas' && isTeacherDashboard) ? 'nav-item active' : 'nav-item'}
                     aria-current={(currentTab === 'dudas' && isTeacherDashboard) ? 'page' : undefined}
@@ -318,6 +328,15 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
                 </NavLink>
 
                 <NavLink
+                  to="/biblioteca-preguntas"
+                  className={() => location.pathname === '/biblioteca-preguntas' ? 'nav-item active' : 'nav-item'}
+                  aria-current={location.pathname === '/biblioteca-preguntas' ? 'page' : undefined}
+                >
+                  <Library size={18} />
+                  <span>Biblioteca de Preguntas</span>
+                </NavLink>
+
+                <NavLink
                   to="/portal?tab=consultas"
                   className={() => {
                     const isConsultas = (location.pathname === '/portal' && location.search.includes('tab=consultas')) || location.pathname === '/consultas';
@@ -400,6 +419,14 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
                     >
                       <Megaphone size={18} />
                       <span>Comunicaciones</span>
+                    </NavLink>
+
+                    <NavLink
+                      to="/biblioteca-preguntas"
+                      className={({isActive}) => isActive ? 'nav-item active' : 'nav-item'}
+                    >
+                      <Library size={18} />
+                      <span>Biblioteca de Preguntas</span>
                     </NavLink>
                   </>
                 )}
