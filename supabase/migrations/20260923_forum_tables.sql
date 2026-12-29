@@ -101,150 +101,238 @@ ALTER TABLE public.forum_posts      ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.forum_reactions  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.forum_read_status ENABLE ROW LEVEL SECURITY;
 
--- ── FORUM_THREADS ────────────────────────────────────────────────────
+DO $$
+BEGIN
+  -- ── FORUM_THREADS ────────────────────────────────────────────────────
 
--- SELECT: usuario autenticado puede leer hilos de programas en los que está inscrito
--- o hilos globales de soporte (program_id IS NULL)
-CREATE POLICY "forum_threads_select" ON public.forum_threads
-  FOR SELECT USING (
-    auth.uid() IS NOT NULL AND (
-      program_id IS NULL -- hilo global de soporte, visible para todos
-      OR EXISTS (
-        SELECT 1 FROM public.enrollments e
-        JOIN public.users_profile up ON up.id = e.student_id
-        WHERE up.auth_user_id = auth.uid()
-          AND e.program_id = forum_threads.program_id
-      )
-      OR EXISTS (
-        SELECT 1 FROM public.users_profile up
-        WHERE up.auth_user_id = auth.uid()
-          AND up.role IN ('teacher', 'admin')
-      )
-    )
-  );
+  -- SELECT: usuario autenticado puede leer hilos de programas en los que está inscrito
+  -- o hilos globales de soporte (program_id IS NULL)
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'forum_threads'
+      AND policyname = 'forum_threads_select'
+  ) THEN
+    CREATE POLICY "forum_threads_select" ON public.forum_threads
+      FOR SELECT USING (
+        auth.uid() IS NOT NULL AND (
+          program_id IS NULL -- hilo global de soporte, visible para todos
+          OR EXISTS (
+            SELECT 1 FROM public.enrollments e
+            JOIN public.users_profile up ON up.id = e.student_id
+            WHERE up.auth_user_id = auth.uid()
+              AND e.program_id = forum_threads.program_id
+          )
+          OR EXISTS (
+            SELECT 1 FROM public.users_profile up
+            WHERE up.auth_user_id = auth.uid()
+              AND up.role IN ('teacher', 'admin')
+          )
+        )
+      );
+  END IF;
 
--- INSERT: cualquier usuario autenticado puede crear hilos
-CREATE POLICY "forum_threads_insert" ON public.forum_threads
-  FOR INSERT WITH CHECK (
-    auth.uid() IS NOT NULL AND
-    EXISTS (
-      SELECT 1 FROM public.users_profile up
-      WHERE up.auth_user_id = auth.uid()
-        AND up.id = forum_threads.author_id
-    )
-  );
+  -- INSERT: cualquier usuario autenticado puede crear hilos
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'forum_threads'
+      AND policyname = 'forum_threads_insert'
+  ) THEN
+    CREATE POLICY "forum_threads_insert" ON public.forum_threads
+      FOR INSERT WITH CHECK (
+        auth.uid() IS NOT NULL AND
+        EXISTS (
+          SELECT 1 FROM public.users_profile up
+          WHERE up.auth_user_id = auth.uid()
+            AND up.id = forum_threads.author_id
+        )
+      );
+  END IF;
 
--- UPDATE: autor puede editar su hilo; docentes/admin pueden moderar (is_pinned, is_locked, is_resolved)
-CREATE POLICY "forum_threads_update" ON public.forum_threads
-  FOR UPDATE USING (
-    auth.uid() IS NOT NULL AND (
-      EXISTS (
-        SELECT 1 FROM public.users_profile up
-        WHERE up.auth_user_id = auth.uid()
-          AND up.id = forum_threads.author_id
-      )
-      OR EXISTS (
-        SELECT 1 FROM public.users_profile up
-        WHERE up.auth_user_id = auth.uid()
-          AND up.role IN ('teacher', 'admin')
-      )
-    )
-  );
+  -- UPDATE: autor puede editar su hilo; docentes/admin pueden moderar (is_pinned, is_locked, is_resolved)
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'forum_threads'
+      AND policyname = 'forum_threads_update'
+  ) THEN
+    CREATE POLICY "forum_threads_update" ON public.forum_threads
+      FOR UPDATE USING (
+        auth.uid() IS NOT NULL AND (
+          EXISTS (
+            SELECT 1 FROM public.users_profile up
+            WHERE up.auth_user_id = auth.uid()
+              AND up.id = forum_threads.author_id
+          )
+          OR EXISTS (
+            SELECT 1 FROM public.users_profile up
+            WHERE up.auth_user_id = auth.uid()
+              AND up.role IN ('teacher', 'admin')
+          )
+        )
+      );
+  END IF;
 
--- DELETE: solo admin puede eliminar hilos
-CREATE POLICY "forum_threads_delete" ON public.forum_threads
-  FOR DELETE USING (
-    EXISTS (
-      SELECT 1 FROM public.users_profile up
-      WHERE up.auth_user_id = auth.uid()
-        AND up.role = 'admin'
-    )
-  );
+  -- DELETE: solo admin puede eliminar hilos
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'forum_threads'
+      AND policyname = 'forum_threads_delete'
+  ) THEN
+    CREATE POLICY "forum_threads_delete" ON public.forum_threads
+      FOR DELETE USING (
+        EXISTS (
+          SELECT 1 FROM public.users_profile up
+          WHERE up.auth_user_id = auth.uid()
+            AND up.role = 'admin'
+        )
+      );
+  END IF;
 
--- ── FORUM_POSTS ──────────────────────────────────────────────────────
+  -- ── FORUM_POSTS ──────────────────────────────────────────────────────
 
-CREATE POLICY "forum_posts_select" ON public.forum_posts
-  FOR SELECT USING (
-    auth.uid() IS NOT NULL AND
-    EXISTS (
-      SELECT 1 FROM public.forum_threads ft
-      WHERE ft.id = forum_posts.thread_id
-    )
-  );
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'forum_posts'
+      AND policyname = 'forum_posts_select'
+  ) THEN
+    CREATE POLICY "forum_posts_select" ON public.forum_posts
+      FOR SELECT USING (
+        auth.uid() IS NOT NULL AND
+        EXISTS (
+          SELECT 1 FROM public.forum_threads ft
+          WHERE ft.id = forum_posts.thread_id
+        )
+      );
+  END IF;
 
-CREATE POLICY "forum_posts_insert" ON public.forum_posts
-  FOR INSERT WITH CHECK (
-    auth.uid() IS NOT NULL AND
-    EXISTS (
-      SELECT 1 FROM public.users_profile up
-      WHERE up.auth_user_id = auth.uid()
-        AND up.id = forum_posts.author_id
-    )
-  );
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'forum_posts'
+      AND policyname = 'forum_posts_insert'
+  ) THEN
+    CREATE POLICY "forum_posts_insert" ON public.forum_posts
+      FOR INSERT WITH CHECK (
+        auth.uid() IS NOT NULL AND
+        EXISTS (
+          SELECT 1 FROM public.users_profile up
+          WHERE up.auth_user_id = auth.uid()
+            AND up.id = forum_posts.author_id
+        )
+      );
+  END IF;
 
-CREATE POLICY "forum_posts_update" ON public.forum_posts
-  FOR UPDATE USING (
-    auth.uid() IS NOT NULL AND (
-      EXISTS (
-        SELECT 1 FROM public.users_profile up
-        WHERE up.auth_user_id = auth.uid()
-          AND up.id = forum_posts.author_id
-      )
-      OR EXISTS (
-        SELECT 1 FROM public.users_profile up
-        WHERE up.auth_user_id = auth.uid()
-          AND up.role IN ('teacher', 'admin')
-      )
-    )
-  );
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'forum_posts'
+      AND policyname = 'forum_posts_update'
+  ) THEN
+    CREATE POLICY "forum_posts_update" ON public.forum_posts
+      FOR UPDATE USING (
+        auth.uid() IS NOT NULL AND (
+          EXISTS (
+            SELECT 1 FROM public.users_profile up
+            WHERE up.auth_user_id = auth.uid()
+              AND up.id = forum_posts.author_id
+          )
+          OR EXISTS (
+            SELECT 1 FROM public.users_profile up
+            WHERE up.auth_user_id = auth.uid()
+              AND up.role IN ('teacher', 'admin')
+          )
+        )
+      );
+  END IF;
 
-CREATE POLICY "forum_posts_delete" ON public.forum_posts
-  FOR DELETE USING (
-    auth.uid() IS NOT NULL AND (
-      EXISTS (
-        SELECT 1 FROM public.users_profile up
-        WHERE up.auth_user_id = auth.uid()
-          AND up.id = forum_posts.author_id
-      )
-      OR EXISTS (
-        SELECT 1 FROM public.users_profile up
-        WHERE up.auth_user_id = auth.uid()
-          AND up.role IN ('teacher', 'admin')
-      )
-    )
-  );
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'forum_posts'
+      AND policyname = 'forum_posts_delete'
+  ) THEN
+    CREATE POLICY "forum_posts_delete" ON public.forum_posts
+      FOR DELETE USING (
+        auth.uid() IS NOT NULL AND (
+          EXISTS (
+            SELECT 1 FROM public.users_profile up
+            WHERE up.auth_user_id = auth.uid()
+              AND up.id = forum_posts.author_id
+          )
+          OR EXISTS (
+            SELECT 1 FROM public.users_profile up
+            WHERE up.auth_user_id = auth.uid()
+              AND up.role IN ('teacher', 'admin')
+          )
+        )
+      );
+  END IF;
 
--- ── FORUM_REACTIONS ──────────────────────────────────────────────────
+  -- ── FORUM_REACTIONS ──────────────────────────────────────────────────
 
-CREATE POLICY "forum_reactions_select" ON public.forum_reactions
-  FOR SELECT USING (auth.uid() IS NOT NULL);
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'forum_reactions'
+      AND policyname = 'forum_reactions_select'
+  ) THEN
+    CREATE POLICY "forum_reactions_select" ON public.forum_reactions
+      FOR SELECT USING (auth.uid() IS NOT NULL);
+  END IF;
 
-CREATE POLICY "forum_reactions_insert" ON public.forum_reactions
-  FOR INSERT WITH CHECK (
-    auth.uid() IS NOT NULL AND
-    EXISTS (
-      SELECT 1 FROM public.users_profile up
-      WHERE up.auth_user_id = auth.uid()
-        AND up.id = forum_reactions.user_id
-    )
-  );
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'forum_reactions'
+      AND policyname = 'forum_reactions_insert'
+  ) THEN
+    CREATE POLICY "forum_reactions_insert" ON public.forum_reactions
+      FOR INSERT WITH CHECK (
+        auth.uid() IS NOT NULL AND
+        EXISTS (
+          SELECT 1 FROM public.users_profile up
+          WHERE up.auth_user_id = auth.uid()
+            AND up.id = forum_reactions.user_id
+        )
+      );
+  END IF;
 
-CREATE POLICY "forum_reactions_delete" ON public.forum_reactions
-  FOR DELETE USING (
-    EXISTS (
-      SELECT 1 FROM public.users_profile up
-      WHERE up.auth_user_id = auth.uid()
-        AND up.id = forum_reactions.user_id
-    )
-  );
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'forum_reactions'
+      AND policyname = 'forum_reactions_delete'
+  ) THEN
+    CREATE POLICY "forum_reactions_delete" ON public.forum_reactions
+      FOR DELETE USING (
+        EXISTS (
+          SELECT 1 FROM public.users_profile up
+          WHERE up.auth_user_id = auth.uid()
+            AND up.id = forum_reactions.user_id
+        )
+      );
+  END IF;
 
--- ── FORUM_READ_STATUS ────────────────────────────────────────────────
+  -- ── FORUM_READ_STATUS ────────────────────────────────────────────────
 
-CREATE POLICY "forum_read_status_all" ON public.forum_read_status
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.users_profile up
-      WHERE up.auth_user_id = auth.uid()
-        AND up.id = forum_read_status.user_id
-    )
-  );
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'forum_read_status'
+      AND policyname = 'forum_read_status_all'
+  ) THEN
+    CREATE POLICY "forum_read_status_all" ON public.forum_read_status
+      USING (
+        EXISTS (
+          SELECT 1 FROM public.users_profile up
+          WHERE up.auth_user_id = auth.uid()
+            AND up.id = forum_read_status.user_id
+        )
+      );
+  END IF;
+END
+$$;
