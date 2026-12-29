@@ -70,8 +70,6 @@ La plataforma soporta diferentes modalidades académicas mediante el campo `prog
    - Permiso público de lectura asignado para embebido en `<iframe>` (`/preview`) sin consumo de egreso en Supabase.
 2. **YouTube & Google Apps Script:**
    - Sincronización periódica de videos de clases desde YouTube hacia `class_sessions.video_url`.
-3. **Google Gemini AI:**
-   - Generación de evaluaciones formativas automáticas basadas en transcripciones de clase (`generar-preguntas-reforzamiento`).
 
 ---
 

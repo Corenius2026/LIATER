@@ -1,24 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabaseClient';
 import { 
   Plus, Trash2, Edit2, CheckCircle2, AlertTriangle, PlayCircle, 
-  GripVertical, Save, FileText, Check, Sparkles, RefreshCw, 
-  FileQuestion, ExternalLink, Presentation, ChevronDown, ChevronUp, 
-  Layers, HelpCircle, ArrowRight, Upload, Calendar, Clock, RotateCcw
+  GripVertical, Save, FileText, Check, RefreshCw, 
+  Presentation, ChevronDown, ChevronUp, 
+  Layers, HelpCircle, ArrowRight, Calendar, Clock, RotateCcw
 } from 'lucide-react';
 import { toLocalDatetimeString, parseLocalDatetime, formatClassDate } from '@/utils/dateUtils';
 
-export default function AdminClassReinforcement({ classId, onOpenUploadModal }) {
-  const { currentUser } = useAuth();
-  const userRole = (currentUser?.role || '').trim().toLowerCase();
-  const isAdmin = userRole === 'admin';
-  const isTeacher = ['teacher', 'docente', 'profesor'].includes(userRole);
-  const isTeacherOrAdmin = isAdmin || isTeacher;
-
+export default function AdminClassReinforcement({ classId }) {
   const [loading, setLoading] = useState(true);
   const [activity, setActivity] = useState(null);
-  const [draft, setDraft] = useState(null);
   const [questions, setQuestions] = useState([]);
   
   const [saving, setSaving] = useState(false);
@@ -40,307 +32,17 @@ export default function AdminClassReinforcement({ classId, onOpenUploadModal }) 
   const [previewQuestionIndex, setPreviewQuestionIndex] = useState(0);
   const [previewSelectedOptions, setPreviewSelectedOptions] = useState({});
 
-  // ==========================================
-  // ESTADOS PARA GENERACIÓN DE PREGUNTAS CON IA
-  // ==========================================
-  const [classResources, setClassResources] = useState([]);
-  const [loadingResources, setLoadingResources] = useState(false);
-  const [selectedResourceId, setSelectedResourceId] = useState('');
-  const [aiQuestionCount, setAiQuestionCount] = useState(5);
-  const [aiGenerating, setAiGenerating] = useState(false);
-  const [aiError, setAiError] = useState('');
-  const [aiSuccess, setAiSuccess] = useState('');
-  const [generationSource, setGenerationSource] = useState(null); // { type, docTitle, date }
-  
-  // Modal de confirmación si ya existen preguntas antes de generar con IA
-  const [confirmGenerateModalOpen, setConfirmGenerateModalOpen] = useState(false);
-
-  const fetchClassResources = async () => {
-    if (!classId) return;
-    setLoadingResources(true);
-    try {
-      const { data, error: resErr } = await supabase
-        .from('resources')
-        .select('*')
-        .eq('class_id', classId)
-        .neq('is_visible', false)
-        .order('created_at', { ascending: true });
-
-      if (!resErr && data) {
-        setClassResources(data);
-        if (data.length > 0) {
-          // Pre-seleccionar la presentación o el primer documento
-          setSelectedResourceId(prev => {
-            if (prev && data.some(r => r.id === prev)) return prev;
-            const presentation = data.find(r => r.resource_type === 'presentation');
-            return presentation ? presentation.id : data[0].id;
-          });
-        }
-      }
-    } catch (err) {
-      console.error('Error al cargar recursos de la clase para IA:', err);
-    } finally {
-      setLoadingResources(false);
-    }
-  };
-
-  const onGenerateAIClick = () => {
-    setAiError('');
-    setAiSuccess('');
-
-    if (!selectedResourceId) {
-      setAiError('Por favor selecciona un material de estudio de la lista para analizar.');
-      return;
-    }
-
-    if (questions.length > 0) {
-      setConfirmGenerateModalOpen(true);
-    } else {
-      executeGenerateQuestions();
-    }
-  };
-
-  const executeGenerateQuestions = async () => {
-    setAiError('');
-    setAiSuccess('');
-
-    if (!selectedResourceId) {
-      setAiError('Por favor selecciona un material de estudio de la lista para analizar.');
-      return;
-    }
-
-    setAiGenerating(true);
-
-    try {
-      const selectedDoc = classResources.find(r => r.id === selectedResourceId);
-      const payload = {
-        classId,
-        questionCount: aiQuestionCount,
-        classTitle: localActivity.title,
-        resourceId: selectedResourceId
-      };
-
-      const { data: sessionData } = await supabase.auth.getSession();
-      const accessToken = sessionData?.session?.access_token;
-      const invokeOptions = { body: payload };
-      if (accessToken) {
-        invokeOptions.headers = { Authorization: `Bearer ${accessToken}` };
-      }
-
-      const { data, error: fnErr } = await supabase.functions.invoke(
-        'generar-preguntas-reforzamiento',
-        invokeOptions
-      );
-
-      if (fnErr) {
-        let msg = fnErr.message || 'Error al conectar con la función de inteligencia artificial';
-        try {
-          if (fnErr.context && typeof fnErr.context.json === 'function') {
-            const body = await fnErr.context.json();
-            if (body?.error) msg = body.error;
-          }
-        } catch (_) {}
-        throw new Error(msg);
-      }
-
-      if (!data?.ok && data?.error) {
-        throw new Error(data.error);
-      }
-
-      if (!data?.draft?.questions || data.draft.questions.length === 0) {
-        throw new Error('La IA no devolvió preguntas válidas. Por favor intenta nuevamente.');
-      }
-
-      // 1. Asegurar o crear la fila en class_activities
-      let targetActId = (activity && activity.id !== 'draft-temp' && !String(activity.id).startsWith('temp-')) 
-        ? activity.id 
-        : null;
-
-      if (!targetActId) {
-        const { data: actRow } = await supabase
-          .from('class_activities')
-          .select('id')
-          .eq('class_id', classId)
-          .maybeSingle();
-        if (actRow) targetActId = actRow.id;
-      }
-
-      if (!targetActId) {
-        const insertPayload = {
-          class_id: classId,
-          title: data.draft?.activity_title || localActivity.title || 'Actividad de Reforzamiento',
-          description: data.draft?.activity_description || localActivity.description || '',
-          is_mandatory: false,
-          max_attempts: 1,
-          due_date: localActivity.due_date ? parseLocalDatetime(localActivity.due_date) : null,
-          is_published: false
-        };
-        let { data: newAct, error: createErr } = await supabase.from('class_activities').insert([insertPayload]).select().single();
-        if (createErr && (createErr.code === '42703' || createErr.message?.includes('due_date'))) {
-          delete insertPayload.due_date;
-          const retry = await supabase.from('class_activities').insert([insertPayload]).select().single();
-          newAct = retry.data;
-        }
-        if (newAct) {
-          targetActId = newAct.id;
-          setActivity(newAct);
-        }
-      }
-
-      // 2. Purgar preguntas anteriores de la base de datos
-      if (targetActId) {
-        try {
-          const { error: rpcErr } = await supabase.rpc('purge_activity_questions', { p_activity_id: targetActId });
-          if (rpcErr) {
-            const { data: oldQs } = await supabase
-              .from('activity_questions')
-              .select('id')
-              .eq('activity_id', targetActId);
-
-            if (oldQs && oldQs.length > 0) {
-              const oldQIds = oldQs.map(q => q.id);
-              await supabase.from('attempt_answers').delete().in('question_id', oldQIds);
-              await supabase.from('question_correct_answers').delete().in('question_id', oldQIds);
-              await supabase.from('question_options').delete().in('question_id', oldQIds);
-              await supabase.from('activity_questions').delete().in('id', oldQIds);
-            }
-          }
-        } catch (dbDelErr) {
-          console.error('Error al purgar preguntas anteriores de DB:', dbDelErr);
-        }
-      }
-
-      // 3. Obtener el borrador generado por la Edge Function para sincronizar estado
-      try {
-        const { data: latestDraft } = await supabase
-          .from('activity_drafts')
-          .select('*')
-          .eq('class_id', classId)
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-
-        if (latestDraft) {
-          setDraft(latestDraft);
-        } else if (data.draft) {
-          setDraft(data.draft);
-        }
-      } catch (_) {
-        if (data.draft) setDraft(data.draft);
-      }
-
-      const isOptionCorrect = (o, oIndex, q) => {
-        if (o.is_correct === true || o.isCorrect === true || o.correct === true || o.is_right === true) return true;
-        if (typeof q.correct_option_index === 'number' && q.correct_option_index === oIndex) return true;
-        if (typeof q.correct_index === 'number' && q.correct_index === oIndex) return true;
-        if (typeof q.correct_answer === 'number' && q.correct_answer === oIndex) return true;
-        if (typeof q.correct_answer === 'string' && (q.correct_answer === o.text || q.correct_answer === String(oIndex))) return true;
-        return false;
-      };
-
-      const parsedQuestions = data.draft.questions.map((q, qIndex) => {
-        const qId = `temp-q-${crypto.randomUUID()}`;
-        let correctOptId = null;
-
-        const newOptions = (q.options || []).map((o, oIndex) => {
-          const oId = `temp-o-${crypto.randomUUID()}`;
-          if (isOptionCorrect(o, oIndex, q)) {
-            correctOptId = oId;
-          }
-          return {
-            id: oId,
-            question_id: qId,
-            text: o.text || `Opción ${oIndex + 1}`,
-            order_num: oIndex
-          };
-        });
-
-        if (!correctOptId && newOptions.length > 0) {
-          correctOptId = newOptions[0].id;
-        }
-
-        return {
-          id: qId,
-          activity_id: targetActId || activity?.id || 'temp-act',
-          text: q.text || 'Sin enunciado',
-          question_type: q.question_type || 'single_choice',
-          order_num: qIndex,
-          options: newOptions,
-          correctOptionId: correctOptId,
-          explanation: q.explanation || '',
-          source_basis: q.source_basis || ''
-        };
-      });
-
-      const docName = selectedDoc?.title || 'Material seleccionado';
-
-      const sourceMeta = {
-        type: 'document',
-        docTitle: docName,
-        date: new Date().toISOString()
-      };
-
-      // 4. Guardar automáticamente las preguntas en PostgreSQL
-      let savedQuestions = parsedQuestions;
-      if (targetActId) {
-        try {
-          const persisted = await persistQuestionsToDatabase(targetActId, parsedQuestions);
-          if (persisted && persisted.length > 0) {
-            savedQuestions = persisted;
-          }
-        } catch (saveErr) {
-          console.warn('Nota: Auto-guardado en DB falló, preguntas quedan en memoria:', saveErr);
-        }
-      }
-
-      setQuestions(savedQuestions);
-      if (data.draft.activity_title && (!localActivity.title || localActivity.title === 'Actividad de Reforzamiento')) {
-        setLocalActivity(prev => ({
-          ...prev,
-          title: data.draft.activity_title,
-          description: data.draft.activity_description || prev.description
-        }));
-      }
-
-      setGenerationSource(sourceMeta);
-      setAiSuccess(`✓ ${savedQuestions.length} nuevas preguntas generadas con IA y guardadas exitosamente en la base de datos.`);
-      setTimeout(() => setAiSuccess(''), 7000);
-
-    } catch (err) {
-      console.error('Error generando preguntas con IA:', err);
-      setAiError(err.message || 'Error desconocido al invocar la función de IA.');
-    } finally {
-      setAiGenerating(false);
-    }
-  };
-
   useEffect(() => {
     if (classId) {
       loadActivityData();
-      fetchClassResources();
     }
-  }, [classId]);
-
-  // Realtime subscription para recursos en vivo (sin pisar el editor de preguntas)
-  useEffect(() => {
-    if (!classId) return;
-    const channel = supabase
-      .channel('admin_class_activity_sync_' + classId)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'resources', filter: `class_id=eq.${classId}` }, () => {
-        fetchClassResources();
-      })
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
   }, [classId]);
 
   const loadActivityData = async () => {
     setLoading(true);
     setError('');
     try {
-      // 1. Obtener la actividad publicada de la clase
+      // 1. Obtener la actividad de la clase
       const { data: actData, error: actError } = await supabase
         .from('class_activities')
         .select('*')
@@ -348,18 +50,6 @@ export default function AdminClassReinforcement({ classId, onOpenUploadModal }) 
         .maybeSingle();
 
       if (actError) throw actError;
-
-      // 2. Obtener borrador de IA (activity_drafts)
-      const { data: draftData } = await supabase
-        .from('activity_drafts')
-        .select('*')
-        .eq('class_id', classId)
-        .neq('status', 'rejected')
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      setDraft(draftData || null);
 
       if (actData) {
         setActivity(actData);
@@ -371,7 +61,7 @@ export default function AdminClassReinforcement({ classId, onOpenUploadModal }) 
           due_date: actData.due_date ? toLocalDatetimeString(actData.due_date) : ''
         });
 
-        // 3. Obtener preguntas, opciones y correctas
+        // 2. Obtener preguntas, opciones y correctas
         const { data: qData, error: qError } = await supabase
           .from('activity_questions')
           .select(`
@@ -385,7 +75,7 @@ export default function AdminClassReinforcement({ classId, onOpenUploadModal }) 
         if (qError) throw qError;
 
         // Normalizar los datos
-        let normalizedQuestions = (qData || []).map(q => {
+        const normalizedQuestions = (qData || []).map(q => {
           const sortedOptions = (q.question_options || []).sort((a, b) => a.order_num - b.order_num);
           let correctOption = null;
 
@@ -404,115 +94,7 @@ export default function AdminClassReinforcement({ classId, onOpenUploadModal }) 
           };
         });
 
-        // Si la actividad en DB no tiene preguntas pero existe un borrador de IA con preguntas, cargarlas
-        if (normalizedQuestions.length === 0 && !actData.is_published && draftData?.draft_data?.questions && draftData.draft_data.questions.length > 0) {
-          const isOptionCorrect = (o, oIndex, q) => {
-            if (o.is_correct === true || o.isCorrect === true || o.correct === true || o.is_right === true) return true;
-            if (typeof q.correct_option_index === 'number' && q.correct_option_index === oIndex) return true;
-            if (typeof q.correct_index === 'number' && q.correct_index === oIndex) return true;
-            if (typeof q.correct_answer === 'number' && q.correct_answer === oIndex) return true;
-            if (typeof q.correct_answer === 'string' && (q.correct_answer === o.text || q.correct_answer === String(oIndex))) return true;
-            return false;
-          };
-
-          normalizedQuestions = draftData.draft_data.questions.map((q, qIndex) => {
-            const qId = `temp-draft-q-${qIndex}`;
-            let correctOptId = null;
-
-            const newOptions = (q.options || []).map((o, oIndex) => {
-              const oId = `temp-draft-o-${qIndex}-${oIndex}`;
-              if (isOptionCorrect(o, oIndex, q)) {
-                correctOptId = oId;
-              }
-              return {
-                id: oId,
-                question_id: qId,
-                text: o.text || `Opción ${oIndex + 1}`,
-                order_num: oIndex
-              };
-            });
-
-            if (!correctOptId && newOptions.length > 0) {
-              correctOptId = newOptions[0].id;
-            }
-
-            return {
-              id: qId,
-              activity_id: actData.id,
-              text: q.text || 'Sin enunciado',
-              question_type: q.question_type || 'single_choice',
-              explanation: q.explanation || '',
-              source_basis: q.source_basis || '',
-              order_num: qIndex,
-              options: newOptions,
-              correctOptionId: correctOptId
-            };
-          });
-        }
-
         setQuestions(normalizedQuestions);
-      } else if (draftData?.draft_data?.questions && draftData.draft_data.questions.length > 0) {
-        // Cargar automáticamente las preguntas del borrador de IA
-        setLocalActivity({
-          title: draftData.draft_data.activity_title || 'Actividad de Reforzamiento',
-          description: draftData.draft_data.activity_description || '',
-          is_mandatory: false,
-          max_attempts: 1,
-          due_date: draftData.draft_data.due_date ? toLocalDatetimeString(draftData.draft_data.due_date) : ''
-        });
-
-        const isOptionCorrect = (o, oIndex, q) => {
-          if (o.is_correct === true || o.isCorrect === true || o.correct === true || o.is_right === true) return true;
-          if (typeof q.correct_option_index === 'number' && q.correct_option_index === oIndex) return true;
-          if (typeof q.correct_index === 'number' && q.correct_index === oIndex) return true;
-          if (typeof q.correct_answer === 'number' && q.correct_answer === oIndex) return true;
-          if (typeof q.correct_answer === 'string' && (q.correct_answer === o.text || q.correct_answer === String(oIndex))) return true;
-          return false;
-        };
-
-        const draftQs = draftData.draft_data.questions.map((q, qIndex) => {
-          const qId = `temp-draft-q-${qIndex}`;
-          let correctOptId = null;
-
-          const newOptions = (q.options || []).map((o, oIndex) => {
-            const oId = `temp-draft-o-${qIndex}-${oIndex}`;
-            if (isOptionCorrect(o, oIndex, q)) {
-              correctOptId = oId;
-            }
-            return {
-              id: oId,
-              question_id: qId,
-              text: o.text || `Opción ${oIndex + 1}`,
-              order_num: oIndex
-            };
-          });
-
-          if (!correctOptId && newOptions.length > 0) {
-            correctOptId = newOptions[0].id;
-          }
-
-          return {
-            id: qId,
-            activity_id: 'draft-temp',
-            text: q.text || 'Sin enunciado',
-            question_type: q.question_type || 'single_choice',
-            explanation: q.explanation || '',
-            source_basis: q.source_basis || '',
-            order_num: qIndex,
-            options: newOptions,
-            correctOptionId: correctOptId
-          };
-        });
-
-        setQuestions(draftQs);
-        setActivity({
-          id: 'draft-temp',
-          class_id: classId,
-          title: draftData.draft_data.activity_title || 'Actividad de Reforzamiento',
-          description: draftData.draft_data.activity_description || '',
-          is_published: false,
-          is_draft: true
-        });
       } else {
         setActivity(null);
         setQuestions([]);
@@ -727,10 +309,18 @@ export default function AdminClassReinforcement({ classId, onOpenUploadModal }) 
           };
           if (q.explanation !== undefined) updatePayload.explanation = q.explanation || null;
 
-          await supabase
+          let { error: updQErr } = await supabase
             .from('activity_questions')
             .update(updatePayload)
             .eq('id', q.id);
+
+          if (updQErr && (updQErr.message?.includes('explanation') || updQErr.code === 'PGRST204')) {
+            delete updatePayload.explanation;
+            await supabase
+              .from('activity_questions')
+              .update(updatePayload)
+              .eq('id', q.id);
+          }
 
           // Eliminar opciones huérfanas
           const { data: existingOpts } = await supabase
@@ -942,40 +532,6 @@ export default function AdminClassReinforcement({ classId, onOpenUploadModal }) 
         } catch (_) {}
       }
 
-      // Sincronizar también activity_drafts con las preguntas guardadas
-      try {
-        const { data: latestDraft } = await supabase
-          .from('activity_drafts')
-          .select('*')
-          .eq('class_id', classId)
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-
-        if (latestDraft) {
-          await supabase
-            .from('activity_drafts')
-            .update({
-              draft_data: {
-                ...latestDraft.draft_data,
-                activity_title: localActivity.title,
-                activity_description: localActivity.description,
-                questions: questions.map(q => ({
-                  text: q.text,
-                  question_type: q.question_type,
-                  explanation: q.explanation || '',
-                  options: (q.options || []).map(o => ({
-                    text: o.text,
-                    is_correct: String(o.id) === String(q.correctOptionId)
-                  }))
-                }))
-              },
-              status: questions.length === 0 ? 'cleared' : latestDraft.status
-            })
-            .eq('id', latestDraft.id);
-        }
-      } catch (_) {}
-
       setSuccess(`✓ Se guardaron exitosamente ${questions.length} preguntas en la base de datos.`);
       setTimeout(() => setSuccess(''), 5000);
     } catch (err) {
@@ -1113,43 +669,6 @@ export default function AdminClassReinforcement({ classId, onOpenUploadModal }) 
       }
     } catch (err) {
       console.error('Error al eliminar pregunta de la base de datos:', err);
-    }
-
-    // 4. Si la pregunta proviene o se encuentra en un borrador de IA (activity_drafts), purgarla de TODOS los borradores de esta clase
-    try {
-      const { data: classDrafts } = await supabase
-        .from('activity_drafts')
-        .select('*')
-        .eq('class_id', classId);
-
-      if (classDrafts && classDrafts.length > 0) {
-        for (const cd of classDrafts) {
-          const currentDraftQuestions = cd.draft_data?.questions || [];
-          const filteredDraftQuestions = currentDraftQuestions.filter((dq, idx) => {
-            if (String(id) === `temp-draft-q-${idx}` || String(id) === `temp-q-${idx}`) return false;
-            if (targetQ?.text && dq.text && dq.text.trim() === targetQ.text.trim()) return false;
-            if (dq.id && String(dq.id) === String(id)) return false;
-            return true;
-          });
-
-          const updatedDraftData = {
-            ...cd.draft_data,
-            questions: filteredDraftQuestions
-          };
-
-          await supabase
-            .from('activity_drafts')
-            .update({ 
-              draft_data: updatedDraftData,
-              status: filteredDraftQuestions.length === 0 ? 'cleared' : cd.status 
-            })
-            .eq('id', cd.id);
-
-          setDraft(prev => (prev && prev.id === cd.id) ? { ...prev, draft_data: updatedDraftData } : prev);
-        }
-      }
-    } catch (draftErr) {
-      console.warn('Error al actualizar activity_drafts:', draftErr);
     }
 
     setSuccess('Pregunta eliminada correctamente de la base de datos y del editor.');
@@ -1329,14 +848,6 @@ export default function AdminClassReinforcement({ classId, onOpenUploadModal }) 
         setSuccess('Actividad regresada a borrador.');
         setTimeout(() => setSuccess(''), 4000);
 
-        // Sincronizar status en activity_drafts en segundo plano
-        supabase
-          .from('activity_drafts')
-          .update({ status: 'pending', reviewed_at: null })
-          .eq('class_id', classId)
-          .then(() => {})
-          .catch(err => console.warn('Nota: No se pudo actualizar status en activity_drafts:', err));
-
         return;
       }
 
@@ -1386,45 +897,6 @@ export default function AdminClassReinforcement({ classId, onOpenUploadModal }) 
       setActivity(updatedAct || { ...(currentAct || {}), id: realActId, is_published: true });
       setSuccess('✓ Actividad publicada exitosamente. Los estudiantes ya pueden responderla.');
       setTimeout(() => setSuccess(''), 4000);
-
-      // 4. Sincronizar en segundo plano activity_drafts para mantener consistencia sin bloquear al usuario
-      (async () => {
-        try {
-          const { data: latestDraft } = await supabase
-            .from('activity_drafts')
-            .select('id, draft_data')
-            .eq('class_id', classId)
-            .order('created_at', { ascending: false })
-            .limit(1)
-            .maybeSingle();
-
-          if (latestDraft) {
-            await supabase
-              .from('activity_drafts')
-              .update({ 
-                status: 'approved',
-                reviewed_at: new Date().toISOString(),
-                draft_data: {
-                  ...latestDraft.draft_data,
-                  activity_title: localActivity.title,
-                  activity_description: localActivity.description,
-                  questions: savedQs.map(q => ({
-                    text: q.text,
-                    question_type: q.question_type,
-                    explanation: q.explanation || '',
-                    options: (q.options || []).map(o => ({
-                      text: o.text,
-                      is_correct: String(o.id) === String(q.correctOptionId)
-                    }))
-                  }))
-                }
-              })
-              .eq('id', latestDraft.id);
-          }
-        } catch (draftErr) {
-          console.warn('Nota: No se pudo actualizar status en activity_drafts:', draftErr);
-        }
-      })();
     } catch (err) {
       console.error('Error al cambiar el estado de publicación:', err);
       setError('Error al cambiar el estado de publicación: ' + (err.message || err));
@@ -1517,7 +989,7 @@ export default function AdminClassReinforcement({ classId, onOpenUploadModal }) 
               Esta actividad aún no tiene preguntas para previsualizar.
             </h3>
             <p style={{ fontSize: '0.9rem', color: '#64748b' }}>
-              Añade algunas preguntas en el editor o genera un borrador con IA.
+              Añade preguntas en el editor para configurar esta actividad.
             </p>
           </div>
         ) : (
@@ -1853,326 +1325,7 @@ export default function AdminClassReinforcement({ classId, onOpenUploadModal }) 
         </div>
       </div>
 
-      {/* 2. GENERADOR DE PREGUNTAS CON IA (GOOGLE GEMINI) */}
-      {isTeacherOrAdmin && (
-        <div className="card" style={{ 
-          padding: '1.5rem', 
-          background: '#ffffff', 
-          borderRadius: '10px', 
-          border: '1.5px solid #cbd5e1',
-          boxShadow: '0 2px 8px rgba(20, 33, 61, 0.04)'
-        }}>
-          {/* Header del generador */}
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.25rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-              <div style={{ 
-                width: '42px', height: '42px', borderRadius: '10px', 
-                background: 'linear-gradient(135deg, #14213d 0%, #1e3a5f 100%)', 
-                display: 'flex', alignItems: 'center', justifyContent: 'center', 
-                color: 'var(--gold)', flexShrink: 0 
-              }}>
-                <Sparkles size={22} />
-              </div>
-              <div>
-                <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--navy)', margin: 0 }}>
-                  Generador de Preguntas con IA
-                </h3>
-                <p style={{ margin: '3px 0 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                  Genera preguntas de evaluación formativa analizando automáticamente los documentos y presentaciones de esta clase.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* GENERADOR DESDE MATERIALES DE LA CLASE */}
-          <div>
-              {loadingResources ? (
-                <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                  <RefreshCw size={18} className="spin" style={{ marginBottom: '0.5rem' }} />
-                  <div>Cargando materiales de la clase...</div>
-                </div>
-              ) : classResources.length === 0 ? (
-                /* ESTADO VACÍO: NO HAY DOCUMENTOS SUBIDOS */
-                <div style={{
-                  padding: '1.75rem',
-                  background: '#fffbeb',
-                  border: '1.5px dashed #fcd34d',
-                  borderRadius: '8px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: '1.25rem'
-                }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                    <div style={{ width: '44px', height: '44px', borderRadius: '50%', background: '#fef3c7', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#b45309', flexShrink: 0 }}>
-                      <FileQuestion size={24} />
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: 700, fontSize: '0.92rem', color: '#92400e' }}>
-                        Esta clase no tiene materiales de estudio subidos aún
-                      </div>
-                      <div style={{ fontSize: '0.8rem', color: '#b45309', marginTop: '3px', maxWidth: '520px' }}>
-                        Para generar preguntas con Inteligencia Artificial, primero debes subir una presentación (PDF) o documento de lectura en la sección de Materiales.
-                      </div>
-                    </div>
-                  </div>
-
-                  {onOpenUploadModal && (
-                    <button
-                      type="button"
-                      onClick={onOpenUploadModal}
-                      style={{
-                        padding: '0.55rem 1.1rem',
-                        background: '#d97706',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '6px',
-                        fontSize: '0.82rem',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '0.45rem',
-                        boxShadow: '0 2px 6px rgba(217, 119, 6, 0.25)'
-                      }}
-                    >
-                      <Upload size={14} /> Subir Material a esta Clase
-                    </button>
-                  )}
-                </div>
-              ) : (
-                /* SELECTOR DE DOCUMENTOS DE LA CLASE */
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: 'var(--navy)', marginBottom: '0.45rem' }}>
-                      Selecciona el material de estudio para generar las preguntas:
-                    </label>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.75rem' }}>
-                      {classResources.map((res) => {
-                        const isSelected = selectedResourceId === res.id;
-                        const isPresentation = res.resource_type === 'presentation';
-
-                        return (
-                          <div
-                            key={res.id}
-                            onClick={() => setSelectedResourceId(res.id)}
-                            style={{
-                              border: `2px solid ${isSelected ? 'var(--navy)' : 'var(--border-color)'}`,
-                              background: isSelected ? '#f8fafc' : '#ffffff',
-                              borderRadius: '8px',
-                              padding: '0.85rem 1rem',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: '0.75rem',
-                              transition: 'all 0.15s ease',
-                              boxShadow: isSelected ? '0 2px 6px rgba(20, 33, 61, 0.08)' : 'none'
-                            }}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
-                              <div style={{
-                                width: '18px', height: '18px', borderRadius: '50%',
-                                border: `2px solid ${isSelected ? 'var(--navy)' : '#cbd5e1'}`,
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                flexShrink: 0
-                              }}>
-                                {isSelected && <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--navy)' }} />}
-                              </div>
-
-                              <div style={{ minWidth: 0 }}>
-                                <div style={{ fontWeight: 700, fontSize: '0.86rem', color: 'var(--navy)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                  {res.title || 'Documento sin título'}
-                                </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                                  <span style={{ 
-                                    padding: '0.05rem 0.35rem', 
-                                    borderRadius: '4px', 
-                                    background: isPresentation ? '#fef3c7' : '#f1f5f9', 
-                                    color: isPresentation ? '#92400e' : '#475569',
-                                    fontWeight: 600,
-                                    fontSize: '0.68rem'
-                                  }}>
-                                    {isPresentation ? 'Presentación' : (res.resource_type || 'PDF')}
-                                  </span>
-                                  {res.created_at && (
-                                    <span>{new Date(res.created_at).toLocaleDateString('es-CO')}</span>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-
-                            {res.url && (
-                              <a
-                                href={res.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                title="Abrir y previsualizar documento en nueva pestaña"
-                                style={{
-                                  padding: '0.35rem 0.55rem',
-                                  background: '#f8fafc',
-                                  border: '1px solid #e2e8f0',
-                                  borderRadius: '6px',
-                                  color: '#64748b',
-                                  fontSize: '0.72rem',
-                                  textDecoration: 'none',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '0.3rem',
-                                  flexShrink: 0
-                                }}
-                              >
-                                <ExternalLink size={12} /> Ver
-                              </a>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Selector de cantidad y botón generar */}
-                  <div style={{ 
-                    display: 'flex', 
-                    alignItems: 'center', 
-                    justifyContent: 'space-between', 
-                    flexWrap: 'wrap', 
-                    gap: '1rem',
-                    paddingTop: '0.5rem',
-                    borderTop: '1px solid #f1f5f9'
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                        Cantidad de preguntas:
-                      </span>
-                      {[3, 5, 8, 10].map(count => (
-                        <button
-                          key={count}
-                          type="button"
-                          onClick={() => setAiQuestionCount(count)}
-                          style={{
-                            padding: '0.25rem 0.65rem',
-                            borderRadius: '6px',
-                            border: `1.5px solid ${aiQuestionCount === count ? 'var(--gold-dark)' : 'var(--border-color)'}`,
-                            background: aiQuestionCount === count ? '#fffbeb' : '#ffffff',
-                            color: aiQuestionCount === count ? '#92400e' : 'var(--text-secondary)',
-                            fontWeight: aiQuestionCount === count ? 800 : 500,
-                            fontSize: '0.78rem',
-                            cursor: 'pointer',
-                            transition: 'all 0.15s ease'
-                          }}
-                        >
-                          {count}
-                        </button>
-                      ))}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={onGenerateAIClick}
-                      disabled={aiGenerating || !selectedResourceId}
-                      className="btn btn-primary"
-                      style={{
-                        padding: '0.6rem 1.35rem',
-                        fontSize: '0.84rem',
-                        fontWeight: 700,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '0.45rem',
-                        boxShadow: '0 2px 8px rgba(20,33,61,0.2)'
-                      }}
-                    >
-                      {aiGenerating ? (
-                        <>
-                          <RefreshCw size={15} className="spin" /> Analizando documento con IA (~3-5s)...
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles size={15} color="var(--gold)" /> Generar Preguntas con IA
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-          {/* MENSAJES DE ALERTA DE LA IA */}
-          {aiError && (
-            <div style={{
-              marginTop: '1rem',
-              padding: '0.75rem 1rem',
-              background: '#fef2f2',
-              color: '#b91c1c',
-              border: '1px solid #fca5a5',
-              borderRadius: '8px',
-              fontSize: '0.84rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem'
-            }}>
-              <AlertTriangle size={16} flexShrink={0} />
-              <span>{aiError}</span>
-            </div>
-          )}
-
-          {aiSuccess && (
-            <div style={{
-              marginTop: '1rem',
-              padding: '0.85rem 1.15rem',
-              background: '#f0fdf4',
-              color: '#15803d',
-              border: '1px solid #86efac',
-              borderRadius: '8px',
-              fontSize: '0.85rem',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '0.75rem'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <CheckCircle2 size={18} flexShrink={0} />
-                <span>{aiSuccess}</span>
-              </div>
-              <button
-                type="button"
-                onClick={handleSaveQuestions}
-                disabled={saving}
-                style={{
-                  padding: '0.4rem 0.85rem',
-                  background: '#16a34a',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '6px',
-                  fontWeight: 700,
-                  fontSize: '0.78rem',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.35rem',
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
-                }}
-              >
-                {savingQuestions ? (
-                  <>
-                    <RefreshCw size={13} className="spin" /> Guardando...
-                  </>
-                ) : (
-                  <>
-                    <Save size={13} /> Guardar Ahora
-                  </>
-                )}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* 3. PREGUNTAS Y OPCIONES */}
+      {/* 2. PREGUNTAS Y OPCIONES */}
       <div className="card" style={{ padding: '1.5rem', background: 'white', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '0.75rem' }}>
           <div>
@@ -2397,73 +1550,6 @@ export default function AdminClassReinforcement({ classId, onOpenUploadModal }) 
           </div>
         )}
       </div>
-
-      {/* MODAL: ALERTA DE CONFIRMACIÓN ANTES DE GENERAR NUEVAS PREGUNTAS CON IA */}
-      {confirmGenerateModalOpen && (
-        <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-          background: 'rgba(20, 33, 61, 0.65)', backdropFilter: 'blur(4px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 10000, padding: '1rem'
-        }}>
-          <div style={{
-            background: '#ffffff', borderRadius: '14px', width: '100%', maxWidth: '480px',
-            padding: '1.75rem', boxShadow: '0 20px 45px rgba(0,0,0,0.25)', position: 'relative',
-            animation: 'fadeSlideUp 0.25s ease-out', border: '1px solid var(--border-color)'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', marginBottom: '1rem' }}>
-              <div style={{
-                width: '42px', height: '42px', borderRadius: '10px',
-                background: '#FEF3C7', color: '#B45309',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
-              }}>
-                <AlertTriangle size={22} />
-              </div>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: 'var(--navy)' }}>
-                  ¿Generar nuevas preguntas con IA?
-                </h3>
-                <p style={{ margin: '2px 0 0 0', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                  Actualmente hay {questions.length} {questions.length === 1 ? 'pregunta creada' : 'preguntas creadas'} en esta actividad.
-                </p>
-              </div>
-            </div>
-
-            <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.55, marginBottom: '1.5rem' }}>
-              Al generar nuevas preguntas con IA, <strong>las preguntas actuales serán eliminadas de la base de datos y del editor</strong> para ser reemplazadas por las nuevas. ¿Estás seguro de que deseas continuar?
-            </p>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
-              <button
-                type="button"
-                onClick={() => setConfirmGenerateModalOpen(false)}
-                className="btn btn-secondary"
-                style={{ padding: '0.55rem 1rem', fontSize: '0.84rem' }}
-              >
-                Cancelar
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setConfirmGenerateModalOpen(false);
-                  executeGenerateQuestions();
-                }}
-                className="btn btn-primary"
-                style={{
-                  background: 'var(--navy)', color: '#ffffff',
-                  padding: '0.55rem 1.15rem', fontSize: '0.84rem', fontWeight: 700,
-                  display: 'inline-flex', alignItems: 'center', gap: '0.4rem',
-                  boxShadow: '0 2px 8px rgba(20,33,61,0.2)'
-                }}
-              >
-                <Sparkles size={14} color="var(--gold)" />
-                <span>Sí, generar y reemplazar</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Indicador flotante con animación durante publicación / despublicación */}
       {publishLoading && (

@@ -220,7 +220,7 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
                     onClick={() => { if (onCloseMobile) onCloseMobile(); }}
                   >
                     <GraduationCap size={18} />
-                    <span>Reforzamiento IA</span>
+                    <span>Actividades</span>
                   </NavLink>
 
                   <NavLink

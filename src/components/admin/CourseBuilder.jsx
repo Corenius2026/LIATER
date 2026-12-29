@@ -528,15 +528,15 @@ function ClassEditDrawer({ isOpen, onClose, onRefresh, programId, classData, ses
             </form>
           )}
 
-          {/* ACTIVIDAD IA */}
+          {/* ACTIVIDAD */}
           {activeTab === 'actividad' && (
             <div>
               <div style={{ background: 'linear-gradient(135deg, #1e3a5f 0%, #14213D 100%)', borderRadius: '10px', padding: '1rem 1.25rem', marginBottom: '1.5rem', display: 'flex', gap: '0.75rem', alignItems: 'flex-start' }}>
                 <Zap size={20} color="var(--gold)" style={{ flexShrink: 0, marginTop: '2px' }} />
                 <div>
-                  <div style={{ fontWeight: 700, color: 'white', fontSize: '0.95rem' }}>Actividad de Reforzamiento con IA</div>
+                  <div style={{ fontWeight: 700, color: 'white', fontSize: '0.95rem' }}>Actividad de Reforzamiento</div>
                   <div style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.65)', marginTop: '0.2rem' }}>
-                    Genera preguntas con IA a partir de los materiales o agrégalas manualmente, luego publica la actividad para los estudiantes.
+                    Agrega y organiza las preguntas de la actividad y publícala para los estudiantes.
                   </div>
                 </div>
               </div>

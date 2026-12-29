@@ -131,17 +131,6 @@ Deno.serve(async (req: Request) => {
         .update({ teacher_id: null })
         .eq("teacher_id", targetProfile.id);
 
-      // Desvincular de revisiones IA
-      await supabaseAdmin
-        .from("activity_drafts")
-        .update({ reviewed_by: null })
-        .eq("reviewed_by", targetProfile.id);
-
-      await supabaseAdmin
-        .from("activity_generation_jobs")
-        .update({ requested_by: null })
-        .eq("requested_by", targetProfile.id);
-
       // Borrar teacher_profile
       await supabaseAdmin.from("teacher_profiles").delete().eq("user_id", targetProfile.id);
     }

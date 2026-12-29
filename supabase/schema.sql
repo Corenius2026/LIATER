@@ -243,6 +243,7 @@ CREATE TABLE IF NOT EXISTS public.activity_questions (
   id uuid NOT NULL DEFAULT uuid_generate_v4(),
   activity_id uuid NOT NULL,
   text text NOT NULL,
+  explanation text,
   question_type character varying NOT NULL CHECK (question_type::text = ANY (ARRAY['single_choice'::character varying, 'true_false'::character varying]::text[])),
   order_num integer NOT NULL DEFAULT 0,
   created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
@@ -297,62 +298,6 @@ CREATE TABLE IF NOT EXISTS public.attempt_answers (
   CONSTRAINT attempt_answers_question_id_fkey FOREIGN KEY (question_id) REFERENCES public.activity_questions(id),
   CONSTRAINT attempt_answers_selected_option_id_fkey FOREIGN KEY (selected_option_id) REFERENCES public.question_options(id),
   CONSTRAINT attempt_answers_attempt_id_fkey FOREIGN KEY (attempt_id) REFERENCES public.activity_attempts(id)
-);
-
--- 21. Trabajos de Generación de Actividades por IA (activity_generation_jobs)
-CREATE TABLE IF NOT EXISTS public.activity_generation_jobs (
-  id uuid NOT NULL DEFAULT uuid_generate_v4(),
-  class_id uuid NOT NULL,
-  activity_id uuid,
-  requested_by uuid,
-  source_video_url text,
-  ai_provider text,
-  ai_model text,
-  error_message text,
-  started_at timestamp with time zone,
-  completed_at timestamp with time zone,
-  status text NOT NULL DEFAULT 'pending'::text CHECK (status = ANY (ARRAY['pending'::text, 'processing'::text, 'review_ready'::text, 'completed'::text, 'failed'::text])),
-  progress integer NOT NULL DEFAULT 0 CHECK (progress >= 0 AND progress <= 100),
-  created_at timestamp with time zone DEFAULT now(),
-  CONSTRAINT activity_generation_jobs_pkey PRIMARY KEY (id),
-  CONSTRAINT activity_generation_jobs_class_id_fkey FOREIGN KEY (class_id) REFERENCES public.class_sessions(id),
-  CONSTRAINT activity_generation_jobs_activity_id_fkey FOREIGN KEY (activity_id) REFERENCES public.class_activities(id),
-  CONSTRAINT activity_generation_jobs_requested_by_fkey FOREIGN KEY (requested_by) REFERENCES public.users_profile(id)
-);
-
--- 22. Trabajos de Transcripción de Google Drive (drive_transcript_jobs)
-CREATE TABLE IF NOT EXISTS public.drive_transcript_jobs (
-  id uuid NOT NULL DEFAULT uuid_generate_v4(),
-  class_id uuid NOT NULL,
-  drive_file_id text NOT NULL,
-  drive_file_name text NOT NULL,
-  drive_modified_at timestamp with time zone,
-  activity_id uuid,
-  error_message text,
-  processing_started_at timestamp with time zone,
-  processed_at timestamp with time zone,
-  status text NOT NULL DEFAULT 'pending'::text CHECK (status = ANY (ARRAY['pending'::text, 'processing'::text, 'review_ready'::text, 'completed'::text, 'failed'::text])),
-  attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
-  detected_at timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT drive_transcript_jobs_pkey PRIMARY KEY (id),
-  CONSTRAINT drive_transcript_jobs_class_id_fkey FOREIGN KEY (class_id) REFERENCES public.class_sessions(id),
-  CONSTRAINT drive_transcript_jobs_activity_id_fkey FOREIGN KEY (activity_id) REFERENCES public.class_activities(id)
-);
-
--- 23. Borradores de Actividades (activity_drafts)
-CREATE TABLE IF NOT EXISTS public.activity_drafts (
-  id uuid NOT NULL DEFAULT uuid_generate_v4(),
-  class_id uuid NOT NULL,
-  drive_folder_id text,
-  draft_data jsonb NOT NULL,
-  reviewed_by uuid,
-  reviewed_at timestamp with time zone,
-  status text NOT NULL DEFAULT 'pending'::text CHECK (status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text])),
-  created_at timestamp with time zone NOT NULL DEFAULT now(),
-  CONSTRAINT activity_drafts_pkey PRIMARY KEY (id),
-  CONSTRAINT activity_drafts_class_id_fkey FOREIGN KEY (class_id) REFERENCES public.class_sessions(id),
-  CONSTRAINT activity_drafts_reviewed_by_fkey FOREIGN KEY (reviewed_by) REFERENCES public.users_profile(id)
 );
 
 -- 24. Grupos de Trabajo por Programa (work_groups)

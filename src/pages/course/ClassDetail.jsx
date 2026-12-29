@@ -1016,9 +1016,8 @@ export default function ClassDetail() {
                   nextClassQuery = q.maybeSingle();
                 }
 
-                const [correctRes, draftRes, attemptsRes, nextClassRes] = await Promise.all([
+                const [correctRes, attemptsRes, nextClassRes] = await Promise.all([
                   supabase.from('question_correct_answers').select('*').in('question_id', qIds),
-                  supabase.from('activity_drafts').select('draft_data').eq('class_id', id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
                   studentIdToUse 
                     ? supabase.from('activity_attempts').select('*').eq('activity_id', actData.id).or(filterClause).order('completed_at', { ascending: false })
                     : Promise.resolve({ data: [] }),
@@ -1030,17 +1029,9 @@ export default function ClassDetail() {
                   correctRes.data.forEach(ca => correctMap[ca.question_id] = ca.correct_option_id);
                 }
 
-                let draftQuestionsMap = {};
-                if (draftRes.data?.draft_data?.questions) {
-                  draftRes.data.draft_data.questions.forEach(dq => {
-                    if (dq.text) draftQuestionsMap[dq.text.trim().toLowerCase()] = dq;
-                  });
-                }
-
                 const formattedQuestions = questions
                   .sort((a, b) => (a.order_num || 0) - (b.order_num || 0))
                   .map(q => {
-                    const dq = draftQuestionsMap[q.text?.trim().toLowerCase()];
                     const correctOptFromJoin = Array.isArray(q.question_correct_answers)
                       ? q.question_correct_answers[0]?.correct_option_id
                       : q.question_correct_answers?.correct_option_id;
@@ -1049,8 +1040,8 @@ export default function ClassDetail() {
                       id: q.id,
                       type: q.question_type,
                       statement: q.text,
-                      explanation: q.explanation || dq?.explanation || null,
-                      sourceBasis: q.source_basis || dq?.source_basis || null,
+                      explanation: q.explanation || null,
+                      sourceBasis: q.source_basis || null,
                       options: (q.question_options || [])
                         .sort((a, b) => (a.order_num || 0) - (b.order_num || 0))
                         .map(o => ({ id: o.id, text: o.text })),
@@ -2348,7 +2339,7 @@ export default function ClassDetail() {
               );
             })()}
 
-            {/* BOTÓN ADMINISTRATIVO / DOCENTE PARA GESTIONAR ACTIVIDAD CON IA */}
+            {/* BOTÓN ADMINISTRATIVO / DOCENTE PARA GESTIONAR ACTIVIDAD */}
             {canManageContent && (
               <div style={{ marginTop: '0.85rem', paddingTop: '0.85rem', borderTop: '1px dashed var(--border-color)' }}>
                 <button
@@ -2371,7 +2362,7 @@ export default function ClassDetail() {
                     boxShadow: '0 2px 6px rgba(20,33,61,0.2)'
                   }}
                 >
-                  <Zap size={14} color="var(--gold)" /> Gestionar Actividad con IA
+                  <Zap size={14} color="var(--gold)" /> Gestionar Actividad
                 </button>
                 {activityState === 'no_configurada' && (
                   <div style={{
@@ -4147,7 +4138,7 @@ export default function ClassDetail() {
         </div>
       )}
 
-      {/* 5. MODAL ACTIVIDAD CON IA */}
+      {/* 5. MODAL ACTIVIDAD DE REFORZAMIENTO */}
       {isAdminReinforcementOpen && (
         <div style={{
           position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
@@ -4188,10 +4179,10 @@ export default function ClassDetail() {
               </div>
               <div>
                 <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800, color: 'var(--navy)' }}>
-                  Actividad de Reforzamiento con IA
+                  Actividad de Reforzamiento
                 </h3>
                 <p style={{ margin: '3px 0 0 0', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  Genera preguntas automáticas con Inteligencia Artificial analizando los materiales de la clase, o redacta preguntas manualmente.
+                  Crea, edita y publica preguntas para la actividad de reforzamiento de esta clase.
                 </p>
               </div>
             </div>

@@ -62,7 +62,7 @@ function TypePill({ type }) {
 
 /* ─────────────────────────────────────────
    MODAL: DETALLE Y GESTIÓN DE CLASE
-   Fases: PRE-CLASE | GRABACIÓN | ACTIVIDAD IA
+   Fases: PRE-CLASE | GRABACIÓN | ACTIVIDAD
 ───────────────────────────────────────── */
 function ClassDetailModal({ selectedClass, allClasses, onClose, onClassUpdated, initialSection = 'preclass' }) {
   const { currentProgram } = useTeacherContext();
@@ -107,15 +107,7 @@ function ClassDetailModal({ selectedClass, allClasses, onClose, onClassUpdated, 
   const [savingInfo, setSavingInfo]       = useState(false);
   const [infoMsg, setInfoMsg]             = useState('');
 
-  // — ACTIVIDAD IA —
-  const [draft, setDraft]                 = useState(null);
-  const [draftLoading, setDraftLoading]   = useState(true);
-  const [draftError, setDraftError]       = useState('');
-  const [editingQuestions, setEditingQuestions] = useState(false);
-  const [localQuestions, setLocalQuestions]     = useState([]);
-  const [maxAttempts, setMaxAttempts]           = useState(1);
-  const [actionLoading, setActionLoading]       = useState(null);
-  const [activityMsg, setActivityMsg]           = useState('');
+  // — ACTIVIDAD —
   const [activityStats, setActivityStats]       = useState(null);
 
   // — GRABACIÓN YOUTUBE Y AUTOMATIZACIÓN —
@@ -146,8 +138,6 @@ function ClassDetailModal({ selectedClass, allClasses, onClose, onClassUpdated, 
     setYtLinking(false);
   };
 
-  if (!selectedClass) return null;
-
   const isPastClass = selectedClass?.class_date ? new Date(selectedClass.class_date) < new Date() : false;
 
   // Determina el estado de ciclo de vida de la clase
@@ -171,6 +161,7 @@ function ClassDetailModal({ selectedClass, allClasses, onClose, onClassUpdated, 
 
   // ── FETCH MATERIALES ──
   const fetchMaterials = async () => {
+    if (!selectedClass?.id) return;
     setMatLoading(true);
     try {
       const { data, error } = await supabase
@@ -187,55 +178,33 @@ function ClassDetailModal({ selectedClass, allClasses, onClose, onClassUpdated, 
     }
   };
 
-  // ── FETCH BORRADOR IA + STATS ──
-  const fetchDraftAndStats = async () => {
-    setDraftLoading(true);
+  // ── FETCH STATS DE ACTIVIDAD ──
+  const fetchActivityStats = async () => {
+    if (!selectedClass?.id) return;
     try {
-      // Borrador IA para esta clase
-      const { data: draftData } = await supabase
-        .from('activity_drafts')
-        .select('*')
-        .eq('class_id', selectedClass.id)
-        .neq('status', 'rejected')
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      setDraft(draftData || null);
-      if (draftData?.draft_data?.questions) {
-        setLocalQuestions(draftData.draft_data.questions.map((q, i) => ({ ...q, _key: i })));
-      }
-
-      // Stats de la actividad publicada para esta clase
       const { data: actData } = await supabase
         .from('class_activities')
-        .select('id, title, is_published, max_attempts')
+        .select('id, is_published')
         .eq('class_id', selectedClass.id)
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle();
-      
+
       if (actData?.id) {
         try {
           const { count: totalResponses } = await supabase
-            .from('activity_responses')
+            .from('activity_attempts')
             .select('id', { count: 'exact', head: true })
             .eq('activity_id', actData.id);
           setActivityStats({ isPublished: !!actData.is_published, totalResponses: totalResponses || 0 });
-          if (actData.max_attempts !== undefined) setMaxAttempts(actData.max_attempts);
         } catch {
           setActivityStats({ isPublished: !!actData.is_published, totalResponses: 0 });
-          if (actData.max_attempts !== undefined) setMaxAttempts(actData.max_attempts);
         }
-      } else if (draftData?.status === 'approved' || draftData?.status === 'published') {
-        setActivityStats({ isPublished: true, totalResponses: 0 });
       } else {
         setActivityStats({ isPublished: false, totalResponses: 0 });
       }
-    } catch (err) {
-      setDraftError(err.message);
-    } finally {
-      setDraftLoading(false);
+    } catch {
+      setActivityStats({ isPublished: false, totalResponses: 0 });
     }
   };
 
@@ -244,7 +213,7 @@ function ClassDetailModal({ selectedClass, allClasses, onClose, onClassUpdated, 
       setClassTitle(selectedClass.title || '');
       setClassDesc(selectedClass.description || '');
       fetchMaterials();
-      fetchDraftAndStats();
+      fetchActivityStats();
     }
   }, [selectedClass?.id]);
 
@@ -255,21 +224,16 @@ function ClassDetailModal({ selectedClass, allClasses, onClose, onClassUpdated, 
       .channel('class_activities_modal_sync_' + selectedClass.id)
       .on('postgres_changes',
         { event: '*', schema: 'public', table: 'class_activities', filter: `class_id=eq.${selectedClass.id}` },
-        () => { 
-          fetchDraftAndStats();
-          if (onClassUpdated) onClassUpdated();
-        }
-      )
-      .on('postgres_changes',
-        { event: '*', schema: 'public', table: 'activity_drafts', filter: `class_id=eq.${selectedClass.id}` },
-        () => { 
-          fetchDraftAndStats();
+        () => {
+          fetchActivityStats();
           if (onClassUpdated) onClassUpdated();
         }
       )
       .subscribe();
     return () => { supabase.removeChannel(channel); };
   }, [selectedClass?.id]);
+
+  if (!selectedClass) return null;
 
   // ── GUARDAR INFO DE CLASE ──
   const handleSaveInfo = async (e) => {
@@ -411,189 +375,15 @@ function ClassDetailModal({ selectedClass, allClasses, onClose, onClassUpdated, 
     } catch (err) { setMatError('Error al eliminar: ' + err.message); }
   };
 
-  // ── ACTIVIDAD IA: Publicar / Despublicar ──
-  const syncAndPublish = async (draftData, classId) => {
-    // Buscar actividad existente
-    const { data: existing } = await supabase
-      .from('class_activities')
-      .select('id')
-      .eq('class_id', classId)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    let actId;
-    if (existing) {
-      actId = existing.id;
-      const updatePayload = { 
-        title: draftData.activity_title || 'Actividad de Reforzamiento', 
-        description: draftData.activity_description || '', 
-        is_published: true, 
-        max_attempts: 1,
-        is_mandatory: false
-      };
-      if (draftData.due_date) updatePayload.due_date = draftData.due_date;
-      
-      let { data: updated, error } = await supabase.from('class_activities').update(updatePayload).eq('id', existing.id).select('id').single();
-      if (error && (error.code === '42703' || error.message?.includes('due_date'))) {
-        delete updatePayload.due_date;
-        const retry = await supabase.from('class_activities').update(updatePayload).eq('id', existing.id).select('id').single();
-        updated = retry.data;
-        error = retry.error;
-      }
-      if (error) throw error;
-      const { data: oldQs } = await supabase.from('activity_questions').select('id').eq('activity_id', actId);
-      if (oldQs && oldQs.length > 0) {
-        const oldQIds = oldQs.map(q => q.id);
-        await supabase.from('question_correct_answers').delete().in('question_id', oldQIds);
-        await supabase.from('question_options').delete().in('question_id', oldQIds);
-        await supabase.from('activity_questions').delete().in('id', oldQIds);
-      }
-    } else {
-      const insertPayload = { 
-        class_id: classId, 
-        title: draftData.activity_title || 'Actividad de Reforzamiento', 
-        description: draftData.activity_description || '', 
-        is_published: true, 
-        max_attempts: 1, 
-        is_mandatory: false 
-      };
-      if (draftData.due_date) insertPayload.due_date = draftData.due_date;
-      
-      let { data: newAct, error } = await supabase.from('class_activities').insert(insertPayload).select('id').single();
-      if (error && (error.code === '42703' || error.message?.includes('due_date'))) {
-        delete insertPayload.due_date;
-        const retry = await supabase.from('class_activities').insert([insertPayload]).select('id').single();
-        newAct = retry.data;
-        error = retry.error;
-      }
-      if (error) throw error;
-      actId = newAct.id;
-    }
-    
-    await Promise.all((draftData.questions || []).map(async (q, qi) => {
-      const qPayload = {
-        activity_id: actId,
-        text: q.text,
-        question_type: q.question_type || 'single_choice',
-        order_num: qi + 1,
-      };
-      if (q.explanation) qPayload.explanation = q.explanation;
-      if (q.source_basis) qPayload.source_basis = q.source_basis;
-
-      let { data: qData, error: qErr } = await supabase
-        .from('activity_questions')
-        .insert(qPayload)
-        .select('id')
-        .single();
-
-      if (qErr && (qErr.message?.includes('explanation') || qErr.message?.includes('source_basis') || qErr.code === 'PGRST204')) {
-        const fallbackPayload = {
-          activity_id: actId,
-          text: q.text,
-          question_type: q.question_type || 'single_choice',
-          order_num: qi + 1,
-        };
-        const resFallback = await supabase
-          .from('activity_questions')
-          .insert(fallbackPayload)
-          .select('id')
-          .single();
-        qData = resFallback.data;
-        qErr = resFallback.error;
-      }
-
-      if (qErr) throw qErr;
-
-      const optsPayload = (q.options || []).map((opt, oi) => ({
-        question_id: qData.id,
-        text: opt.text || `Opción ${oi + 1}`,
-        order_num: oi + 1
-      }));
-
-      const { data: insertedOpts, error: optErr } = await supabase
-        .from('question_options')
-        .insert(optsPayload)
-        .select();
-
-      if (optErr) throw optErr;
-
-      let correctOptId = null;
-      const correctIdx = (q.options || []).findIndex(opt => opt.is_correct || opt.isCorrect || opt.correct);
-      if (correctIdx >= 0 && insertedOpts?.[correctIdx]) {
-        correctOptId = insertedOpts[correctIdx].id;
-      } else if (insertedOpts?.[0]) {
-        correctOptId = insertedOpts[0].id;
-      }
-
-      if (correctOptId) {
-        await supabase.from('question_correct_answers').upsert({ question_id: qData.id, correct_option_id: correctOptId }, { onConflict: 'question_id' });
-      }
-    }));
-  };
-
-  const handlePublishActivity = async () => {
-    if (!draft) return;
-    setActionLoading('publishing');
-    setActivityMsg('');
-    try {
-      const updatedDraftData = { ...draft.draft_data, questions: localQuestions };
-      await syncAndPublish(updatedDraftData, selectedClass.id);
-      await supabase.from('activity_drafts').update({ status: 'approved', reviewed_at: new Date().toISOString() }).eq('id', draft.id);
-      setActivityMsg('✓ Actividad publicada correctamente. Los estudiantes ya pueden responderla.');
-      await fetchDraftAndStats();
-      if (onClassUpdated) onClassUpdated();
-    } catch (err) {
-      setActivityMsg('Error al publicar: ' + err.message);
-    } finally { setActionLoading(null); }
-  };
-
-  const handleUnpublishActivity = async () => {
-    setActionLoading('unpublishing');
-    setActivityMsg('');
-    try {
-      await Promise.all([
-        supabase.from('class_activities').update({ is_published: false }).eq('class_id', selectedClass.id),
-        draft?.id ? supabase.from('activity_drafts').update({ status: 'pending' }).eq('id', draft.id) : Promise.resolve()
-      ]);
-      setActivityMsg('Actividad despublicada. Los estudiantes ya no pueden verla.');
-      await fetchDraftAndStats();
-      if (onClassUpdated) onClassUpdated();
-    } catch (err) {
-      setActivityMsg('Error: ' + err.message);
-    } finally { setActionLoading(null); }
-  };
-
-  const handleSaveDraftEdits = async () => {
-    if (!draft) return;
-    setActionLoading('saving');
-    setActivityMsg('');
-    try {
-      const updatedDraftData = { ...draft.draft_data, questions: localQuestions };
-      const { error } = await supabase
-        .from('activity_drafts')
-        .update({ draft_data: updatedDraftData })
-        .eq('id', draft.id);
-      if (error) throw error;
-      setActivityMsg('✓ Cambios en el borrador guardados correctamente.');
-      setEditingQuestions(false);
-      await fetchDraftAndStats();
-      if (onClassUpdated) onClassUpdated();
-    } catch (err) {
-      setActivityMsg('Error al guardar: ' + err.message);
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
   const presentations = materials.filter(m => m.resource_type === 'presentation');
   const complementary = materials.filter(m => m.resource_type !== 'presentation');
 
   const SECTIONS = [
-    { id: 'preclass',   label: 'Pre-Clase',    icon: <Presentation size={15} /> },
-    { id: 'recording',  label: 'Grabación',    icon: <Video size={15} />,
+    { id: 'preclass',   label: 'Pre-Clase', icon: <Presentation size={15} /> },
+    { id: 'recording',  label: 'Grabación', icon: <Video size={15} />,
       badge: selectedClass?.video_url ? 'OK' : null },
-    { id: 'activity',   label: 'Actividad IA', icon: <Sparkles size={15} />,
-      badge: draft && draft.status === 'pending' ? '!' : (activityStats?.isPublished ? 'OK' : null) },
+    { id: 'activity',   label: 'Actividad', icon: <FileCheck size={15} />,
+      badge: activityStats?.isPublished ? 'OK' : null },
   ];
 
   const moduleName = selectedClass?.sessions?.modules?.title || selectedClass?.subtopics?.modules?.title || 'Módulo';
@@ -1476,304 +1266,10 @@ function ClassDetailModal({ selectedClass, allClasses, onClose, onClassUpdated, 
             </div>
           )}
 
-          {/* ════ SECCIÓN: ACTIVIDAD IA ════ */}
+          {/* SECCIÓN: ACTIVIDAD */}
           {activeSection === 'activity' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-              
-              {draftLoading ? (
-                <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted, #64748B)' }}>
-                  <div style={{ width: '32px', height: '32px', border: '3px solid #E2E8F0', borderTopColor: 'var(--gold, #FCA311)', borderRadius: '50%', animation: 'liaterSpin 0.8s linear infinite', margin: '0 auto 1rem' }} />
-                  <span>Cargando actividad de reforzamiento IA...</span>
-                </div>
-              ) : !draft ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                  <AdminClassReinforcement 
-                    classId={selectedClass.id} 
-                    onOpenUploadModal={() => setActiveSection('preclass')}
-                  />
-                </div>
-              ) : (
-                <>
-                  {/* ESTADO DE PUBLICACIÓN & ACCIONES */}
-                  <div style={{
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                    padding: '1.1rem 1.35rem', borderRadius: '12px',
-                    background: activityStats?.isPublished ? '#F0FDF4' : '#FFFBEB',
-                    border: `1.5px solid ${activityStats?.isPublished ? '#86EFAC' : '#FDE68A'}`,
-                    flexWrap: 'wrap', gap: '0.85rem'
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                      {activityStats?.isPublished ? (
-                        <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: '#007A2E', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                          <CheckCircle2 size={20} color="#FFFFFF" />
-                        </div>
-                      ) : (
-                        <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: 'var(--gold, #FCA311)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                          <Sparkles size={20} color="var(--navy, #14213D)" />
-                        </div>
-                      )}
-                      <div>
-                        <div style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--navy, #14213D)' }}>
-                          {activityStats?.isPublished ? 'Actividad publicada a estudiantes' : 'Borrador IA pendiente de revisión'}
-                        </div>
-                        <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: '2px' }}>
-                          {draft.draft_data?.activity_title || 'Sin título'} · {(localQuestions.length)} preguntas
-                          {activityStats && ` · ${activityStats.totalResponses} respuestas recibidas`}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                      {activityStats?.isPublished ? (
-                        <button
-                          type="button"
-                          onClick={handleUnpublishActivity}
-                          disabled={actionLoading === 'unpublishing'}
-                          style={{
-                            background: '#FFFFFF', color: '#DC2626', border: '1px solid #FCA5A5',
-                            borderRadius: '8px', padding: '0.45rem 0.95rem', fontSize: '0.8rem',
-                            fontWeight: 700, cursor: actionLoading === 'unpublishing' ? 'wait' : 'pointer',
-                            display: 'flex', alignItems: 'center', gap: '0.35rem',
-                            opacity: actionLoading === 'unpublishing' ? 0.75 : 1
-                          }}
-                        >
-                          {actionLoading === 'unpublishing' ? (
-                            <>
-                              <RefreshCw size={13} className="spin" /> Despublicando...
-                            </>
-                          ) : (
-                            <>
-                              <EyeOff size={13} /> Despublicar
-                            </>
-                          )}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={handlePublishActivity}
-                          disabled={actionLoading === 'publishing'}
-                          style={{
-                            background: 'var(--gold, #FCA311)', color: 'var(--navy, #14213D)', border: 'none',
-                            borderRadius: '8px', padding: '0.45rem 1rem', fontSize: '0.8rem',
-                            fontWeight: 800, cursor: actionLoading === 'publishing' ? 'wait' : 'pointer',
-                            display: 'flex', alignItems: 'center', gap: '0.35rem',
-                            boxShadow: '0 2px 6px rgba(252,163,17,0.3)',
-                            opacity: actionLoading === 'publishing' ? 0.75 : 1
-                          }}
-                        >
-                          {actionLoading === 'publishing' ? (
-                            <>
-                              <RefreshCw size={14} className="spin" /> Publicando...
-                            </>
-                          ) : (
-                            <>
-                              <CheckCheck size={14} /> Publicar a estudiantes
-                            </>
-                          )}
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => setEditingQuestions(!editingQuestions)}
-                        style={{
-                          background: 'var(--navy, #14213D)', color: '#FFFFFF', border: 'none',
-                          borderRadius: '8px', padding: '0.45rem 0.95rem', fontSize: '0.8rem',
-                          fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.35rem'
-                        }}
-                      >
-                        <Edit3 size={13} /> {editingQuestions ? 'Cerrar editor' : 'Editar preguntas'}
-                      </button>
-                    </div>
-                  </div>
-
-                  {activityMsg && (
-                    <div style={{
-                      fontSize: '0.82rem', fontWeight: 600,
-                      color: activityMsg.startsWith('✓') ? '#007A2E' : '#DC2626',
-                      background: activityMsg.startsWith('✓') ? '#DCFCE7' : '#FEE2E2',
-                      padding: '0.6rem 0.85rem', borderRadius: '8px'
-                    }}>
-                      {activityMsg}
-                    </div>
-                  )}
-
-                  {/* MODO VISUALIZACIÓN DE PREGUNTAS */}
-                  {!editingQuestions && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                      {localQuestions.map((q, qi) => (
-                        <div key={q._key ?? qi} style={{ background: '#F8FAFC', padding: '1.35rem', borderRadius: '12px', border: '1px solid #E2E8F0' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.6rem' }}>
-                            <span style={{ background: 'var(--navy, #14213D)', color: '#FFFFFF', fontSize: '0.72rem', fontWeight: 800, padding: '2px 8px', borderRadius: '6px' }}>
-                              Pregunta {qi + 1}
-                            </span>
-                          </div>
-                          
-                          <div style={{ fontWeight: 700, color: 'var(--navy, #14213D)', fontSize: '0.92rem', marginBottom: '0.75rem', lineHeight: 1.45 }}>
-                            {q.text}
-                          </div>
-
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                            {(q.options || []).map((opt, oi) => (
-                              <div
-                                key={oi}
-                                style={{
-                                  display: 'flex', alignItems: 'center', gap: '0.5rem',
-                                  padding: '0.45rem 0.75rem', borderRadius: '8px',
-                                  background: opt.is_correct ? '#DCFCE7' : '#FFFFFF',
-                                  border: opt.is_correct ? '1px solid #86EFAC' : '1px solid #E2E8F0'
-                                }}
-                              >
-                                {opt.is_correct ? <Check size={14} color="#007A2E" /> : <span style={{ width: '14px' }} />}
-                                <span style={{ fontSize: '0.84rem', color: opt.is_correct ? '#007A2E' : 'var(--navy, #14213D)', fontWeight: opt.is_correct ? 700 : 400 }}>
-                                  {opt.text}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-
-                          {/* RETROALIMENTACIÓN PEDAGÓGICA */}
-                          {(() => {
-                            const exp = (q.explanation || '').trim();
-                            const src = (q.source_basis || '').trim();
-                            const correctOpt = (q.options || []).find(o => o.is_correct);
-                            const defaultFeedback = correctOpt 
-                              ? `La opción correcta es "${correctOpt.text}". Revisa los contenidos de esta sesión para afianzar la explicación con tus estudiantes.`
-                              : 'Fundamentado en los contenidos clave explicados durante esta sesión.';
-                            const feedbackText = exp || src || defaultFeedback;
-
-                            return (
-                              <div style={{
-                                marginTop: '0.85rem',
-                                padding: '0.75rem 1rem',
-                                background: '#EFF6FF',
-                                border: '1px solid #BFDBFE',
-                                borderRadius: '10px',
-                                fontSize: '0.82rem',
-                                color: '#1E40AF',
-                                lineHeight: 1.45,
-                                display: 'flex',
-                                alignItems: 'flex-start',
-                                gap: '0.6rem'
-                              }}>
-                                <span style={{ fontSize: '1.1rem', flexShrink: 0 }}>💡</span>
-                                <div style={{ flex: 1 }}>
-                                  <strong style={{ display: 'block', color: '#1D4ED8', marginBottom: '2px', fontSize: '0.74rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                                    Retroalimentación Pedagógica
-                                  </strong>
-                                  <span>{feedbackText}</span>
-                                </div>
-                              </div>
-                            );
-                          })()}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* MODO EDICIÓN DE PREGUNTAS */}
-                  {editingQuestions && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
-                      {localQuestions.map((q, qi) => (
-                        <div key={q._key ?? qi} style={{ background: '#F8FAFC', padding: '1.35rem', borderRadius: '12px', border: '1px solid #CBD5E1' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-                            <label style={{ fontSize: '0.82rem', fontWeight: 800, color: 'var(--navy, #14213D)' }}>Pregunta {qi + 1}</label>
-                            <button
-                              type="button"
-                              onClick={() => setLocalQuestions(prev => prev.filter((_, i) => i !== qi))}
-                              style={{ background: '#FEE2E2', border: '1px solid #FCA5A5', borderRadius: '6px', padding: '0.25rem 0.6rem', cursor: 'pointer', color: '#DC2626', fontSize: '0.75rem' }}
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                          
-                          <textarea
-                            value={q.text}
-                            onChange={e => setLocalQuestions(prev => prev.map((item, i) => i === qi ? { ...item, text: e.target.value } : item))}
-                            rows={2}
-                            style={{ width: '100%', padding: '0.55rem', border: '1px solid #CBD5E1', borderRadius: '6px', fontSize: '0.85rem', marginBottom: '0.65rem', resize: 'vertical', boxSizing: 'border-box' }}
-                          />
-                          
-                          {/* OPCIONES */}
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginBottom: '0.75rem' }}>
-                            {(q.options || []).map((opt, oi) => (
-                              <div key={oi} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <input
-                                  type="radio"
-                                  name={`correct-${qi}`}
-                                  checked={!!opt.is_correct}
-                                  onChange={() => setLocalQuestions(prev => prev.map((item, i) => i === qi ? { ...item, options: item.options.map((o, j) => ({ ...o, is_correct: j === oi })) } : item))}
-                                  style={{ accentColor: 'var(--gold, #FCA311)', cursor: 'pointer' }}
-                                  title="Marcar como opción correcta"
-                                />
-                                <input
-                                  type="text"
-                                  value={opt.text}
-                                  onChange={e => setLocalQuestions(prev => prev.map((item, i) => i === qi ? { ...item, options: item.options.map((o, j) => j === oi ? { ...o, text: e.target.value } : o) } : item))}
-                                  style={{ flex: 1, padding: '0.45rem 0.65rem', border: '1px solid #CBD5E1', borderRadius: '6px', fontSize: '0.83rem' }}
-                                />
-                              </div>
-                            ))}
-                          </div>
-
-                          {/* RETROALIMENTACIÓN */}
-                          <div style={{ padding: '0.75rem', background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '8px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.35rem' }}>
-                              <span>💡</span>
-                              <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#1D4ED8', textTransform: 'uppercase' }}>
-                                Retroalimentación Pedagógica / Explicación
-                              </label>
-                            </div>
-                            <textarea 
-                              value={q.explanation || ''} 
-                              onChange={e => setLocalQuestions(prev => prev.map((item, i) => i === qi ? { ...item, explanation: e.target.value } : item))}
-                              placeholder="Escribe la explicación de por qué esta respuesta es la correcta..."
-                              rows={2} 
-                              style={{ width: '100%', padding: '0.45rem 0.6rem', border: '1px solid #93C5FD', borderRadius: '6px', fontSize: '0.82rem', resize: 'vertical', background: '#FFFFFF', color: '#1E3A8A', boxSizing: 'border-box' }} 
-                            />
-                          </div>
-                        </div>
-                      ))}
-
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginTop: '0.5rem' }}>
-                        <button
-                          type="button"
-                          onClick={() => setLocalQuestions(prev => [...prev, { _key: Date.now(), text: '', explanation: '', question_type: 'single_choice', options: [{ text: '', is_correct: true }, { text: '', is_correct: false }, { text: '', is_correct: false }, { text: '', is_correct: false }] }])}
-                          style={{
-                            background: '#FFFFFF', border: '1.5px dashed var(--gold, #FCA311)',
-                            borderRadius: '8px', padding: '0.55rem 1rem', color: 'var(--gold, #FCA311)',
-                            fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem'
-                          }}
-                        >
-                          <PlusCircle size={15} /> Agregar pregunta
-                        </button>
-                        
-                        <div style={{ display: 'flex', gap: '0.5rem' }}>
-                          <button 
-                            type="button"
-                            onClick={() => setEditingQuestions(false)}
-                            style={{ background: '#FFFFFF', border: '1px solid #CBD5E1', borderRadius: '8px', padding: '0.55rem 1.1rem', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer' }}
-                          >
-                            Cerrar
-                          </button>
-                          <button 
-                            type="button"
-                            onClick={handleSaveDraftEdits} 
-                            disabled={actionLoading === 'saving'}
-                            style={{
-                              background: 'var(--navy, #14213D)', color: '#FFFFFF', border: 'none',
-                              borderRadius: '8px', padding: '0.55rem 1.25rem', fontSize: '0.82rem',
-                              fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem'
-                            }}
-                          >
-                            <Save size={14} /> {actionLoading === 'saving' ? 'Guardando...' : 'Guardar Cambios'}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+              <AdminClassReinforcement classId={selectedClass.id} />
             </div>
           )}
 
@@ -1981,22 +1477,14 @@ function ClasesTab() {
         data = sData || [];
       }
 
-      // Enriquecer con class_activities y activity_drafts para asegurar sincronización exacta
+      // Enriquecer con class_activities para asegurar sincronización exacta
       const classIds = data.map(c => c.id);
       if (classIds.length > 0) {
-        const [{ data: acts }, { data: drafts }] = await Promise.all([
-          supabase
-            .from('class_activities')
-            .select('id, class_id, is_published, created_at')
-            .in('class_id', classIds)
-            .order('created_at', { ascending: false }),
-          supabase
-            .from('activity_drafts')
-            .select('id, class_id, status, created_at')
-            .in('class_id', classIds)
-            .neq('status', 'rejected')
-            .order('created_at', { ascending: false })
-        ]);
+        const { data: acts } = await supabase
+          .from('class_activities')
+          .select('id, class_id, is_published, created_at')
+          .in('class_id', classIds)
+          .order('created_at', { ascending: false });
 
         const actsByClass = {};
         (acts || []).forEach(a => {
@@ -2004,20 +1492,12 @@ function ClasesTab() {
           actsByClass[a.class_id].push(a);
         });
 
-        const draftsByClass = {};
-        (drafts || []).forEach(d => {
-          if (!draftsByClass[d.class_id]) draftsByClass[d.class_id] = [];
-          draftsByClass[d.class_id].push(d);
-        });
-
         data = data.map(c => {
           const classActs = actsByClass[c.id] || (Array.isArray(c.class_activities) ? c.class_activities : []);
-          const classDrafts = draftsByClass[c.id] || [];
-          const hasPublishedActivity = classActs.some(a => a.is_published) || classDrafts.some(d => d.status === 'approved' || d.status === 'published');
+          const hasPublishedActivity = classActs.some(a => a.is_published);
           return {
             ...c,
             class_activities: classActs,
-            activity_drafts: classDrafts,
             has_published_activity: hasPublishedActivity
           };
         });
@@ -2076,9 +1556,6 @@ function ClasesTab() {
     const channel = supabase
       .channel('clases_tab_realtime_sync_' + programId)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'class_activities' }, () => {
-        fetchMyClasses();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'activity_drafts' }, () => {
         fetchMyClasses();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'class_sessions' }, () => {
@@ -2174,7 +1651,7 @@ function ClasesTab() {
             Mis Clases y Sesiones
           </h2>
           <p style={{ color: 'var(--text-muted, #64748B)', fontSize: '0.86rem', margin: '4px 0 0 0' }}>
-            Administra los contenidos de tus clases, materiales de apoyo, grabaciones y actividades de reforzamiento IA.
+            Administra los contenidos de tus clases, materiales de apoyo, grabaciones y actividades de reforzamiento.
           </p>
         </div>
 
@@ -2509,7 +1986,7 @@ function ClasesTab() {
                       {isSesExpanded && ses.classes.map(cls => {
                         const isPast      = new Date(cls.class_date) < now;
                         const hasVideo    = !!cls.video_url;
-                        const hasActivity = !!cls.has_published_activity || (Array.isArray(cls.class_activities) && cls.class_activities.some(a => a.is_published)) || (Array.isArray(cls.activity_drafts) && cls.activity_drafts.some(d => d.status === 'approved' || d.status === 'published'));
+                        const hasActivity = !!cls.has_published_activity || (Array.isArray(cls.class_activities) && cls.class_activities.some(a => a.is_published));
                         const isToday     = new Date().toDateString() === new Date(cls.class_date).toDateString();
                         const isLive      = isClassLiveOrSoon(cls, 10);
 
@@ -3154,8 +2631,8 @@ function ResumenTab({ onChangeTab }) {
     announcements: 0,
     students: 0,
     pendingDoubts: 0,
-    pendingDrafts: 0,      // borradores IA pendientes de revisión
-    activeActivities: 0,   // actividades IA publicadas
+    pendingDrafts: 0,      // actividades sin publicar
+    activeActivities: 0,   // actividades publicadas
     pendingEvaluations: 0, // entregas de estudiantes pendientes por calificar
   });
   const [loading, setLoading] = useState(true);
@@ -3222,22 +2699,15 @@ function ResumenTab({ onChangeTab }) {
       const classes = resClasses.data || [];
       const classIds = classes.map(c => c.id);
 
-      // 2. Consultar borradores y actividades (publicadas y no publicadas) usando classIds
-      let draftsData = [];
+      // 2. Consultar actividades (publicadas y no publicadas) usando classIds
       let activitiesData = [];
 
       if (classIds.length > 0) {
-        const [draftsRes, actsRes] = await Promise.all([
-          supabase.from('activity_drafts')
-            .select('id, class_id, status, draft_data, created_at')
-            .in('class_id', classIds)
-            .order('created_at', { ascending: false }),
-          supabase.from('class_activities')
-            .select('id, class_id, is_published, title')
-            .in('class_id', classIds)
-        ]);
-        draftsData = draftsRes.data || [];
-        activitiesData = actsRes.data || [];
+        const { data: actsData } = await supabase
+          .from('class_activities')
+          .select('id, class_id, is_published, title')
+          .in('class_id', classIds);
+        activitiesData = actsData || [];
       }
 
       const publishedActsByClass = {};
@@ -3250,26 +2720,15 @@ function ResumenTab({ onChangeTab }) {
         }
       });
 
-      const draftsByClass = {};
-      const pendingDraftsByClass = {};
-      draftsData.forEach(d => {
-        if (!draftsByClass[d.class_id]) draftsByClass[d.class_id] = d;
-        if (d.status === 'pending') {
-          pendingDraftsByClass[d.class_id] = d;
-        }
-      });
-
       // Identificar si una clase tiene actividad publicada
       const hasPublishedActivity = (classId) => {
-        return !!publishedActsByClass[classId] || (draftsByClass[classId] && (draftsByClass[classId].status === 'approved' || draftsByClass[classId].status === 'published'));
+        return !!publishedActsByClass[classId];
       };
 
-      // Identificar si una clase tiene borrador o actividad generada pendiente de validación
+      // Identificar si una clase tiene actividad creada pendiente de publicación
       const getPendingDraftInfo = (classId) => {
         if (hasPublishedActivity(classId)) return null;
-        const draft = pendingDraftsByClass[classId];
         const unpubAct = unpublishedActsByClass[classId];
-        if (draft) return { type: 'draft', id: draft.id, title: draft.draft_data?.activity_title || 'Actividad de Reforzamiento' };
         if (unpubAct) return { type: 'unpub_activity', id: unpubAct.id, title: unpubAct.title || 'Actividad de Reforzamiento' };
         return null;
       };
@@ -3306,9 +2765,8 @@ function ResumenTab({ onChangeTab }) {
         });
       }
 
-      // B. Preparación de Sesiones: Borradores IA pendientes de validación para clases PRÓXIMAS
+      // B. Preparación de Sesiones: Actividades sin publicar para clases PRÓXIMAS
       // REGLA CRUCIAL: Solo se muestran aquí si la clase aún NO ha iniciado (new Date(c.class_date) > now).
-      // Tan pronto llega la hora de inicio de la clase, se quita de Preparación de Sesiones y solo permanece en "Reforzamiento IA".
       const upcomingWithPendingDraft = upcomingList.filter(c => !!getPendingDraftInfo(c.id));
 
       upcomingWithPendingDraft.forEach(c => {
@@ -3316,9 +2774,9 @@ function ResumenTab({ onChangeTab }) {
         alerts.push({
           id: 'draft-prep-' + c.id,
           type: 'draft',
-          title: `Validar Borrador IA: "${draftInfo?.title || 'Actividad de Reforzamiento'}"`,
-          subtitle: `Clase: "${c.title}" (${formatClassDate(c.class_date)}) · Revisa y valida la actividad antes de la sesión`,
-          action: 'Validar Borrador',
+          title: `Actividad sin publicar: "${draftInfo?.title || 'Actividad de Reforzamiento'}"`,
+          subtitle: `Clase: "${c.title}" (${formatClassDate(c.class_date)}) · Revisa y publica la actividad antes de la sesión`,
+          action: 'Revisar Actividad',
           tab: 'clases',
           icon: 'sparkles',
           color: '#FCA311',
@@ -3336,7 +2794,7 @@ function ResumenTab({ onChangeTab }) {
           id: 'suggest-act-' + c.id,
           type: 'suggest_activity',
           title: `Preparar sesión: "${c.title}"`,
-          subtitle: `Programada: ${formatClassDate(c.class_date)} · Sube el material de apoyo y genera la actividad interactiva previa con IA`,
+          subtitle: `Programada: ${formatClassDate(c.class_date)} · Sube el material de apoyo y prepara la actividad de reforzamiento de la clase`,
           action: 'Preparar Clase',
           tab: 'clases',
           icon: 'layers',
@@ -3495,7 +2953,7 @@ function ResumenTab({ onChangeTab }) {
           <span style={{ fontSize: '0.74rem', color: 'var(--text-muted, #64748B)', fontWeight: 700, marginTop: '0.5rem', display: 'block', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Próximas clases</span>
         </div>
 
-        {/* KPI 3: Borradores IA pendientes */}
+        {/* KPI 3: Actividades sin publicar */}
         <div className="card" style={{
           padding: '1.35rem 1.5rem',
           borderLeft: `4px solid ${stats.pendingDrafts > 0 ? 'var(--gold, #FCA311)' : '#E2E8F0'}`,
@@ -3511,12 +2969,12 @@ function ResumenTab({ onChangeTab }) {
         >
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
             <span style={{ fontSize: '2.3rem', fontWeight: 800, color: stats.pendingDrafts > 0 ? 'var(--gold-dark, #d98a00)' : 'var(--navy, #14213D)', lineHeight: 1 }}>{stats.pendingDrafts}</span>
-            {stats.pendingDrafts > 0 && <Sparkles size={18} color="var(--gold, #FCA311)" />}
+            {stats.pendingDrafts > 0 && <FileCheck size={18} color="var(--gold, #FCA311)" />}
           </div>
-          <span style={{ fontSize: '0.74rem', color: 'var(--text-muted, #64748B)', fontWeight: 700, marginTop: '0.5rem', display: 'block', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Borradores IA</span>
+          <span style={{ fontSize: '0.74rem', color: 'var(--text-muted, #64748B)', fontWeight: 700, marginTop: '0.5rem', display: 'block', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Sin publicar</span>
         </div>
 
-        {/* KPI 4: Actividades IA Activas */}
+        {/* KPI 4: Actividades Activas */}
         <div className="card" style={{
           padding: '1.35rem 1.5rem',
           borderLeft: '4px solid var(--navy, #14213D)',
@@ -3531,7 +2989,7 @@ function ResumenTab({ onChangeTab }) {
           onMouseOut={e => e.currentTarget.style.transform = 'translateY(0)'}
         >
           <span style={{ fontSize: '2.3rem', fontWeight: 800, color: 'var(--navy, #14213D)', lineHeight: 1 }}>{stats.activeActivities}</span>
-          <span style={{ fontSize: '0.74rem', color: 'var(--text-muted, #64748B)', fontWeight: 700, marginTop: '0.5rem', display: 'block', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Actividades IA</span>
+          <span style={{ fontSize: '0.74rem', color: 'var(--text-muted, #64748B)', fontWeight: 700, marginTop: '0.5rem', display: 'block', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Actividades</span>
         </div>
       </div>
       {/* ── BANDEJA DE ACCIONES Y SUGERENCIAS ── Visible en todos los programas */}
@@ -3787,7 +3245,7 @@ function ResumenTab({ onChangeTab }) {
                 { label: 'Total de clases', value: stats.totalClasses, color: '#14213D' },
                 { label: 'Clases completadas', value: stats.completed, color: '#16a34a' },
                 { label: 'Clases por impartir', value: stats.upcoming, color: '#14213D' },
-                { label: 'Actividades IA activas', value: stats.activeActivities || 0, color: '#FCA311' },
+                { label: 'Actividades publicadas', value: stats.activeActivities || 0, color: '#FCA311' },
                 { label: 'Estudiantes inscritos', value: stats.students, color: '#14213D' },
                 { label: 'Anuncios publicados', value: stats.announcements, color: '#14213D' },
               ].map(({ label, value, color }) => (
@@ -4751,19 +4209,19 @@ function DudasTab() {
    MODAL: Contactar Estudiante (Despachador Inteligente de Correo)
 ───────────────────────────────────────── */
 function ContactStudentModal({ student, currentProgram, onClose }) {
-  if (!student) return null;
-
-  const email = student.profile?.email || '';
-  const studentName = student.profile?.full_name || 'Estudiante';
+  const email = student?.profile?.email || '';
+  const studentName = student?.profile?.full_name || 'Estudiante';
   const programTitle = currentProgram?.title || 'Curso';
 
   const [subject, setSubject] = useState(
     `[LIATER] Seguimiento Académico - ${programTitle}`
   );
   const [bodyText, setBodyText] = useState(
-    `Estimado(a) ${studentName},\n\nTe contacto desde el Laboratorio LIATER con respecto a tu participación en el curso "${programTitle}".\n\nPor favor revisa tu avance en la plataforma y las actividades pendientes de Reforzamiento IA.\n\nQuedo atento a tus dudas o inquietudes.\n\nSaludos cordiales,\nProfesor.`
+    `Estimado(a) ${studentName},\n\nTe contacto desde el Laboratorio LIATER con respecto a tu participación en el curso "${programTitle}".\n\nPor favor revisa tu avance en la plataforma y las actividades de reforzamiento pendientes.\n\nQuedo atento a tus dudas o inquietudes.\n\nSaludos cordiales,\nProfesor.`
   );
   const [copied, setCopied] = useState(false);
+
+  if (!student) return null;
 
   // Opción 1: Abrir en Gmail Web
   const handleOpenGmail = () => {
@@ -5173,7 +4631,7 @@ function StudentDetailModal({ student, totalActivities, currentProgram, onOpenCo
           {/* TABLA DE ACTIVIDADES DE REFORZAMIENTO */}
           <div>
             <h4 style={{ margin: '0 0 0.75rem 0', fontSize: '0.95rem', fontWeight: 700, color: 'var(--navy, #14213D)' }}>
-              Desglose de Actividades de Reforzamiento IA
+              Desglose de Actividades de Reforzamiento
             </h4>
 
             {(!student.activitiesBreakdown || student.activitiesBreakdown.length === 0) ? (
@@ -5585,7 +5043,7 @@ function EstudiantesTab() {
             Estudiantes Inscritos ({totalCount})
           </h2>
           <p style={{ color: 'var(--text-muted, #64748B)', fontSize: '0.86rem', margin: '4px 0 0 0' }}>
-            Monitorea el progreso, rendimiento académico en reforzamiento IA y estado pedagógico de cada alumno.
+            Monitorea el progreso, rendimiento académico en actividades de reforzamiento y estado pedagógico de cada alumno.
           </p>
         </div>
 
@@ -5623,7 +5081,7 @@ function EstudiantesTab() {
         </div>
       </div>
 
-      {/* ── TARJETAS KPI DE RESUMEN (Patrón homogéneo a Reforzamiento IA) ── */}
+      {/* ── TARJETAS KPI DE RESUMEN ── */}
       <div style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
@@ -6194,1051 +5652,6 @@ function EstudiantesTab() {
 /* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
    COMPONENTE PRINCIPAL
 â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
-/* ─── Borradores IA ─────────────────────────────────────────────────────── */
-
-function BorradoresTab() {
-  const { programId } = useTeacherContext();
-  const [drafts, setDrafts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [expandedId, setExpandedId] = useState(null);
-  const [actionLoading, setActionLoading] = useState(null);
-  const [toast, setToast] = useState(null);
-  const [maxAttemptsByDraft, setMaxAttemptsByDraft] = useState({});
-
-  const showToast = (msg, type = 'success') => {
-    setToast({ msg, type });
-    setTimeout(() => setToast(null), 3500);
-  };
-
-  const fetchDrafts = async () => {
-    setLoading(true);
-    try {
-      // 1. Obtener clases del programa actual
-      const { data: classesData, error: classesErr } = await supabase
-        .from('class_sessions')
-        .select('id, title, program_id')
-        .eq('program_id', programId);
-
-      if (classesErr) {
-        console.warn('Error cargando clases del programa:', classesErr);
-      }
-
-      const classIds = (classesData || []).map(c => c.id);
-      const classMap = {};
-      (classesData || []).forEach(c => { classMap[c.id] = c; });
-
-      // 2. Consultar borradores (excluyendo rechazados o eliminados)
-      let query = supabase
-        .from('activity_drafts')
-        .select('id, class_id, status, drive_folder_id, created_at, draft_data, reviewed_at')
-        .neq('status', 'rejected')
-        .order('created_at', { ascending: false });
-
-      if (classIds.length > 0) {
-        query = query.in('class_id', classIds);
-      }
-
-      const { data, error } = await query;
-
-      if (error) throw error;
-
-      // 3. Consultar estado en class_activities para sincronizar con lo que haya hecho el admin
-      let actMap = {};
-      if (classIds.length > 0) {
-        const { data: actRows } = await supabase
-          .from('class_activities')
-          .select('id, class_id, is_published, max_attempts')
-          .in('class_id', classIds);
-
-        (actRows || []).forEach(a => {
-          actMap[a.class_id] = a;
-        });
-      }
-
-      // Vincular datos de clase y estado real de publicación para renderizar
-      const formattedDrafts = (data || []).map(d => {
-        const act = actMap[d.class_id];
-        const isPublished = act ? !!act.is_published : (d.status === 'approved' || d.status === 'published');
-        return {
-          ...d,
-          status: isPublished ? 'approved' : (d.status === 'approved' ? 'pending' : d.status),
-          is_published_activity: isPublished,
-          class_sessions: classMap[d.class_id] || { id: d.class_id, title: 'Clase vinculada' }
-        };
-      });
-
-      setDrafts(formattedDrafts);
-    } catch (err) {
-      console.error('Error cargando borradores:', err);
-      showToast(`Error: ${err.message || 'No se pudieron cargar los borradores'}`, 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchDrafts();
-
-    // Suscripción realtime para detectar cambios del admin en class_activities y activity_drafts
-    const channel = supabase
-      .channel('class_activities_teacher_sync_' + (programId || 'all'))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'class_activities' }, () => {
-        fetchDrafts();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'activity_drafts' }, () => {
-        fetchDrafts();
-      })
-      .subscribe();
-
-    return () => { supabase.removeChannel(channel); };
-  }, [programId]);
-
-  // Helper para sincronizar la actividad en las tablas públicas de Supabase
-  const syncAndPublishActivity = async (classId, draftData, attempts) => {
-    const attemptsValue = (attempts !== undefined && attempts !== null) ? attempts : 1;
-    // 1. Upsert / update en class_activities
-    // Usar order + limit(1) para evitar problemas con duplicados
-    const { data: existingRows } = await supabase
-      .from('class_activities')
-      .select('id')
-      .eq('class_id', classId)
-      .order('created_at', { ascending: false })
-      .limit(1);
-    const existingAct = existingRows && existingRows.length > 0 ? existingRows[0] : null;
-
-    let activityId;
-
-    if (existingAct) {
-      const updatePayload = {
-        title: draftData.activity_title || 'Actividad de Reforzamiento',
-        description: draftData.activity_description || '',
-        is_published: true,
-        max_attempts: 1,
-        is_mandatory: false,
-      };
-      if (draftData.due_date) updatePayload.due_date = draftData.due_date;
-
-      let { data: updatedAct, error: updateErr } = await supabase
-        .from('class_activities')
-        .update(updatePayload)
-        .eq('id', existingAct.id)
-        .select('id')
-        .single();
-
-      if (updateErr && (updateErr.code === '42703' || updateErr.message?.includes('due_date'))) {
-        delete updatePayload.due_date;
-        const retry = await supabase.from('class_activities').update(updatePayload).eq('id', existingAct.id).select('id').single();
-        updatedAct = retry.data;
-        updateErr = retry.error;
-      }
-
-      if (updateErr) throw updateErr;
-      activityId = updatedAct.id;
-
-      // Limpiar preguntas anteriores para re-insertar limpiamente (respetando Foreign Keys)
-      const { data: oldQs } = await supabase.from('activity_questions').select('id').eq('activity_id', activityId);
-      if (oldQs && oldQs.length > 0) {
-        const oldQIds = oldQs.map(q => q.id);
-        await supabase.from('question_correct_answers').delete().in('question_id', oldQIds);
-        await supabase.from('question_options').delete().in('question_id', oldQIds);
-        await supabase.from('activity_questions').delete().in('id', oldQIds);
-      }
-    } else {
-      const insertPayload = {
-        class_id: classId,
-        title: draftData.activity_title || 'Actividad de Reforzamiento',
-        description: draftData.activity_description || '',
-        is_published: true,
-        max_attempts: 1,
-        is_mandatory: false,
-      };
-      if (draftData.due_date) insertPayload.due_date = draftData.due_date;
-
-      let { data: newAct, error: actErr } = await supabase
-        .from('class_activities')
-        .insert(insertPayload)
-        .select('id')
-        .single();
-
-      if (actErr && (actErr.code === '42703' || actErr.message?.includes('due_date'))) {
-        delete insertPayload.due_date;
-        const retry = await supabase.from('class_activities').insert(insertPayload).select('id').single();
-        newAct = retry.data;
-        actErr = retry.error;
-      }
-
-      if (actErr) throw actErr;
-      activityId = newAct.id;
-    }
-
-    // 2. Insertar preguntas y opciones en paralelo con inserción en lote (bulk)
-    const questions = draftData.questions || [];
-    await Promise.all(questions.map(async (q, qIndex) => {
-      const { data: qData, error: qErr } = await supabase
-        .from('activity_questions')
-        .insert({
-          activity_id: activityId,
-          text: q.text,
-          question_type: q.question_type || 'single_choice',
-          order_num: qIndex + 1,
-        })
-        .select('id')
-        .single();
-
-      if (qErr) throw qErr;
-      const questionId = qData.id;
-
-      const optsPayload = (q.options || []).map((opt, oIndex) => ({
-        question_id: questionId,
-        text: opt.text || `Opción ${oIndex + 1}`,
-        order_num: oIndex + 1,
-      }));
-
-      const { data: insertedOpts, error: optErr } = await supabase
-        .from('question_options')
-        .insert(optsPayload)
-        .select();
-
-      if (optErr) throw optErr;
-
-      let correctOptId = null;
-      const correctIdx = (q.options || []).findIndex(opt => opt.is_correct || opt.isCorrect || opt.correct);
-      if (correctIdx >= 0 && insertedOpts?.[correctIdx]) {
-        correctOptId = insertedOpts[correctIdx].id;
-      } else if (insertedOpts?.[0]) {
-        correctOptId = insertedOpts[0].id;
-      }
-
-      if (correctOptId) {
-        await supabase
-          .from('question_correct_answers')
-          .upsert({
-            question_id: questionId,
-            correct_option_id: correctOptId,
-          }, { onConflict: 'question_id' });
-      }
-    }));
-  };
-
-  const handleApprove = async (draft) => {
-    if (!window.confirm(`¿Publicar la actividad "${draft.draft_data?.activity_title}" para los alumnos?`)) return;
-    setActionLoading(draft.id + '-approve');
-    try {
-      const classId = draft.class_id || draft.class_sessions?.id;
-      if (!classId) throw new Error('No se encontró el ID de la clase vinculada.');
-
-      const attempts = 1;
-      await syncAndPublishActivity(classId, draft.draft_data, attempts);
-
-      await supabase
-        .from('activity_drafts')
-        .update({ status: 'approved', reviewed_at: new Date().toISOString() })
-        .eq('id', draft.id);
-
-      showToast('¡Actividad publicada exitosamente!');
-      fetchDrafts();
-    } catch (err) {
-      console.error('Error aprobando borrador:', err);
-      showToast(`Error al publicar: ${err.message || 'Intenta de nuevo'}`, 'error');
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const handleUnpublish = async (draft) => {
-    if (!window.confirm(`¿Despublicar la actividad "${draft.draft_data?.activity_title}"? Los estudiantes ya no podrán verla ni responderla.`)) return;
-    setActionLoading(draft.id + '-unpublish');
-    try {
-      const classId = draft.class_id || draft.class_sessions?.id;
-      await Promise.all([
-        classId ? supabase.from('class_activities').update({ is_published: false }).eq('class_id', classId) : Promise.resolve(),
-        supabase.from('activity_drafts').update({ status: 'pending' }).eq('id', draft.id)
-      ]);
-
-      showToast('Actividad despublicada. Ha vuelto a estado pendiente.', 'info');
-      fetchDrafts();
-    } catch (err) {
-      console.error('Error despublicando borrador:', err);
-      showToast(`Error al despublicar: ${err.message || 'Intenta de nuevo'}`, 'error');
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const handleDelete = async (draft) => {
-    if (!window.confirm(`¿Eliminar permanentemente el borrador "${draft.draft_data?.activity_title || 'este borrador'}"? Esta acción no se puede deshacer.`)) return;
-    setActionLoading(draft.id + '-delete');
-    
-    // Remover inmediatamente de la vista para respuesta instantánea
-    setDrafts(prev => prev.filter(d => d.id !== draft.id));
-
-    try {
-      const classId = draft.class_id || draft.class_sessions?.id;
-      if (draft.status === 'approved' && classId) {
-        const deleteClassAct = window.confirm('Este borrador ya estaba publicado. ¿Deseas también eliminar la actividad de la clase para que los estudiantes ya no la vean?');
-        if (deleteClassAct) {
-          const { data: act } = await supabase.from('class_activities').select('id').eq('class_id', classId).maybeSingle();
-          if (act) {
-            const { data: oldQs } = await supabase.from('activity_questions').select('id').eq('activity_id', act.id);
-            if (oldQs && oldQs.length > 0) {
-              const oldQIds = oldQs.map(q => q.id);
-              await supabase.from('question_correct_answers').delete().in('question_id', oldQIds);
-              await supabase.from('question_options').delete().in('question_id', oldQIds);
-              await supabase.from('activity_questions').delete().in('id', oldQIds);
-            }
-            await supabase.from('class_activities').delete().eq('id', act.id);
-          }
-        }
-      }
-
-      // 1. Cambiar estado a 'rejected' en la base de datos (para asegurar la eliminación lógica incluso si RLS bloquea DELETE)
-      const { error: updateErr } = await supabase
-        .from('activity_drafts')
-        .update({ status: 'rejected', reviewed_at: new Date().toISOString() })
-        .eq('id', draft.id);
-
-      if (updateErr) {
-        console.error('Error al actualizar estado del borrador:', updateErr);
-      }
-
-      // 2. Intentar la eliminación física del registro
-      const { error: delErr } = await supabase
-        .from('activity_drafts')
-        .delete()
-        .eq('id', draft.id);
-
-      if (delErr) {
-        console.warn('No se pudo borrar físicamente (posible política RLS), pero se marcó como rejected:', delErr);
-      }
-
-      showToast('Borrador eliminado exitosamente.');
-    } catch (err) {
-      console.error('Error eliminando borrador:', err);
-      showToast(`Error al eliminar: ${err.message || 'Intenta de nuevo'}`, 'error');
-      // En caso de fallo grave, recargar lista
-      fetchDrafts();
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const handleReject = async (draft) => {
-    if (!window.confirm('¿Rechazar y descartar este borrador?')) return;
-    setActionLoading(draft.id + '-reject');
-    try {
-      await supabase
-        .from('activity_drafts')
-        .update({ status: 'rejected', reviewed_at: new Date().toISOString() })
-        .eq('id', draft.id);
-      showToast('Borrador rechazado.', 'info');
-      fetchDrafts();
-    } catch (err) {
-      showToast('Error al rechazar el borrador.', 'error');
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  // --- LÓGICA DE EDICIÓN DEL BORRADOR ---
-  const [editingDraft, setEditingDraft] = useState(null);
-  const [editFormData, setEditFormData] = useState(null);
-
-  const startEditing = (draft) => {
-    setEditingDraft(draft);
-    setEditFormData(JSON.parse(JSON.stringify(draft.draft_data || {
-      activity_title: '',
-      activity_description: '',
-      questions: []
-    })));
-  };
-
-  const handleSaveEditedDraft = async (publishDirectly = false) => {
-    if (!editingDraft || !editFormData) return;
-    if (!editFormData.activity_title?.trim()) {
-      alert('Por favor asigna un título a la actividad.');
-      return;
-    }
-
-    setActionLoading('saving-edit');
-    try {
-      const classId = editingDraft.class_id || editingDraft.class_sessions?.id;
-      const shouldPublish = publishDirectly || editingDraft.status === 'approved';
-
-      // 1. Guardar cambios en activity_drafts
-      const { error: draftErr } = await supabase
-        .from('activity_drafts')
-        .update({
-          draft_data: editFormData,
-          status: shouldPublish ? 'approved' : editingDraft.status,
-          reviewed_at: shouldPublish ? new Date().toISOString() : editingDraft.reviewed_at
-        })
-        .eq('id', editingDraft.id);
-
-      if (draftErr) throw draftErr;
-
-      // 2. Si se publica o ya estaba aprobado, sincronizar en base de datos real
-      if (shouldPublish && classId) {
-        const attempts = maxAttemptsByDraft[editingDraft.id] ?? 1;
-        await syncAndPublishActivity(classId, editFormData, attempts);
-      }
-
-      showToast(shouldPublish ? '¡Borrador guardado y publicado exitosamente!' : 'Borrador guardado con éxito.');
-      setEditingDraft(null);
-      setEditFormData(null);
-      fetchDrafts();
-    } catch (err) {
-      console.error('Error guardando cambios del borrador:', err);
-      showToast(`Error al guardar: ${err.message || 'Intenta de nuevo'}`, 'error');
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const statusBadge = (status) => {
-    const styles = {
-      pending:  { bg: '#fef9c3', color: '#854d0e', label: 'Pendiente',  icon: <Bot size={12} /> },
-      approved: { bg: '#dcfce7', color: '#166534', label: 'Publicado',  icon: <CheckCheck size={12} /> },
-      rejected: { bg: '#fee2e2', color: '#991b1b', label: 'Rechazado',  icon: <XCircle size={12} /> },
-    };
-    const s = styles[status] || styles.pending;
-    return (
-      <span style={{
-        display: 'inline-flex', alignItems: 'center', gap: '4px',
-        background: s.bg, color: s.color,
-        padding: '2px 10px', borderRadius: '12px', fontSize: '0.74rem', fontWeight: 700
-      }}>
-        {s.icon} {s.label}
-      </span>
-    );
-  };
-
-  if (loading) return <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>Cargando borradores...</div>;
-
-  return (
-    <div style={{ padding: '1.5rem 0' }}>
-      {/* Toast */}
-      {toast && (
-        <div style={{
-          position: 'fixed', top: '1.5rem', right: '1.5rem', zIndex: 9999,
-          background: toast.type === 'error' ? '#dc2626' : toast.type === 'info' ? '#0369a1' : '#16a34a',
-          color: '#fff', padding: '0.75rem 1.25rem', borderRadius: '10px',
-          fontWeight: 600, fontSize: '0.88rem', boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
-        }}>
-          {toast.msg}
-        </div>
-      )}
-
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-          <Sparkles size={20} color="var(--gold-dark)" />
-          <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--navy)' }}>
-            Borradores generados por IA
-          </h3>
-        </div>
-        <button
-          onClick={fetchDrafts}
-          style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', background: 'none', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '0.35rem 0.85rem', cursor: 'pointer', fontSize: '0.8rem', color: 'var(--text-muted)' }}
-        >
-          <RefreshCw size={13} /> Actualizar
-        </button>
-      </div>
-
-      {/* Info banner */}
-      <div style={{
-        background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '10px',
-        padding: '0.75rem 1rem', marginBottom: '1.25rem',
-        display: 'flex', alignItems: 'flex-start', gap: '0.6rem', fontSize: '0.83rem', color: '#1e40af'
-      }}>
-        <Bot size={16} style={{ flexShrink: 0, marginTop: '1px' }} />
-        <span>
-          Estos borradores fueron generados automáticamente a partir del contenido de las clases.
-          Puedes <strong>editar</strong> sus preguntas y retroalimentación, <strong>publicar</strong> para tus estudiantes, <strong>despublicar</strong> o <strong>eliminar</strong> cuando lo necesites.
-        </span>
-      </div>
-
-      {/* Lista */}
-      {drafts.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--text-muted)' }}>
-          <Bot size={40} style={{ marginBottom: '0.75rem', opacity: 0.4 }} />
-          <p style={{ margin: 0, fontWeight: 600 }}>No hay borradores</p>
-          <p style={{ margin: '0.4rem 0 0', fontSize: '0.82rem' }}>Cuando se procese una sesión de clase, el borrador aparecerá aquí.</p>
-        </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-          {drafts.map(draft => (
-            <div key={draft.id} style={{
-              background: '#fff', border: '1px solid var(--border-color)',
-              borderRadius: '12px', overflow: 'hidden',
-              boxShadow: draft.status === 'pending' ? '0 0 0 2px rgba(202,138,4,0.15)' : 'none'
-            }}>
-              {/* Cabecera del borrador */}
-              <div style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                padding: '1rem 1.25rem', gap: '1rem', flexWrap: 'wrap'
-              }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.3rem' }}>
-                    {statusBadge(draft.status)}
-                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                      {new Date(draft.created_at).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                  </div>
-                  <p style={{ margin: 0, fontWeight: 700, fontSize: '0.95rem', color: 'var(--navy)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {draft.draft_data?.activity_title || 'Sin título'}
-                  </p>
-                  <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                    Clase: <strong>{draft.class_sessions?.title}</strong> · {draft.draft_data?.questions?.length || 0} preguntas
-                  </p>
-                </div>
-
-                {/* Acciones */}
-                <div style={{ display: 'flex', gap: '0.45rem', flexShrink: 0, flexWrap: 'wrap' }}>
-                  {/* Previsualizar */}
-                  <button
-                    onClick={() => setExpandedId(expandedId === draft.id ? null : draft.id)}
-                    style={{
-                      display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
-                      padding: '0.45rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)',
-                      background: '#fff', cursor: 'pointer', fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600
-                    }}
-                  >
-                    <Eye size={13} />
-                    {expandedId === draft.id ? 'Ocultar' : 'Ver'}
-                    {expandedId === draft.id ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                  </button>
-
-                  {/* Editar */}
-                  <button
-                    onClick={() => startEditing(draft)}
-                    style={{
-                      display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
-                      padding: '0.45rem 0.75rem', borderRadius: '8px', border: '1px solid #93c5fd',
-                      background: '#eff6ff', color: '#1d4ed8', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700
-                    }}
-                  >
-                    <Edit3 size={13} /> Editar
-                  </button>
-
-                  {/* Botones según estado */}
-                  {draft.status === 'pending' && (
-                    <>
-                      <button
-                        onClick={() => handleApprove(draft)}
-                        disabled={!!actionLoading}
-                        style={{
-                          display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
-                          padding: '0.45rem 0.85rem', borderRadius: '8px', border: 'none',
-                          background: 'var(--navy)', color: '#fff', cursor: 'pointer',
-                          fontSize: '0.8rem', fontWeight: 700, opacity: actionLoading ? 0.6 : 1
-                        }}
-                      >
-                        {actionLoading === draft.id + '-approve' ? (
-                          <>
-                            <RefreshCw size={13} className="spin" /> Publicando...
-                          </>
-                        ) : (
-                          <>
-                            <Check size={13} /> Publicar
-                          </>
-                        )}
-                      </button>
-                      <button
-                        onClick={() => handleReject(draft)}
-                        disabled={!!actionLoading}
-                        style={{
-                          display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
-                          padding: '0.45rem 0.75rem', borderRadius: '8px', border: '1px solid #fca5a5',
-                          background: '#fff7f7', color: '#dc2626', cursor: 'pointer',
-                          fontSize: '0.8rem', fontWeight: 700, opacity: actionLoading ? 0.6 : 1
-                        }}
-                      >
-                        {actionLoading === draft.id + '-reject' ? (
-                          <>
-                            <RefreshCw size={13} className="spin" /> Rechazando...
-                          </>
-                        ) : (
-                          <>
-                            <XCircle size={13} /> Rechazar
-                          </>
-                        )}
-                      </button>
-                    </>
-                  )}
-
-                  {draft.status === 'approved' && (
-                    <button
-                      onClick={() => handleUnpublish(draft)}
-                      disabled={!!actionLoading}
-                      style={{
-                        display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
-                        padding: '0.45rem 0.85rem', borderRadius: '8px', border: '1px solid #fde047',
-                        background: '#fef9c3', color: '#854d0e', cursor: 'pointer',
-                        fontSize: '0.8rem', fontWeight: 700, opacity: actionLoading ? 0.6 : 1
-                      }}
-                    >
-                      {actionLoading === draft.id + '-unpublish' ? (
-                        <>
-                          <RefreshCw size={13} className="spin" /> Despublicando...
-                        </>
-                      ) : (
-                        <>
-                          <EyeOff size={13} /> Despublicar
-                        </>
-                      )}
-                    </button>
-                  )}
-
-                  {draft.status === 'rejected' && (
-                    <button
-                      onClick={() => handleApprove(draft)}
-                      disabled={!!actionLoading}
-                      style={{
-                        display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
-                        padding: '0.45rem 0.85rem', borderRadius: '8px', border: 'none',
-                        background: 'var(--navy)', color: '#fff', cursor: 'pointer',
-                        fontSize: '0.8rem', fontWeight: 700, opacity: actionLoading ? 0.6 : 1
-                      }}
-                    >
-                      {actionLoading === draft.id + '-approve' ? (
-                        <>
-                          <RefreshCw size={13} className="spin" /> Publicando...
-                        </>
-                      ) : (
-                        <>
-                          <Check size={13} /> Publicar
-                        </>
-                      )}
-                    </button>
-                  )}
-
-                  {/* Eliminar borrador */}
-                  <button
-                    onClick={() => handleDelete(draft)}
-                    disabled={!!actionLoading}
-                    title="Eliminar borrador permanentemente"
-                    style={{
-                      display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
-                      padding: '0.45rem 0.65rem', borderRadius: '8px', border: '1px solid #fecaca',
-                      background: '#fff1f2', color: '#e11d48', cursor: 'pointer',
-                      fontSize: '0.8rem', fontWeight: 700, opacity: actionLoading ? 0.6 : 1
-                    }}
-                  >
-                    {actionLoading === draft.id + '-delete' ? '...' : <Trash2 size={13} />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Previsualización expandida de preguntas */}
-              {expandedId === draft.id && (
-                <div style={{ borderTop: '1px solid var(--border-color)', padding: '1rem 1.25rem', background: '#fafafa' }}>
-                  <p style={{ margin: '0 0 0.75rem', fontSize: '0.83rem', color: 'var(--text-muted)' }}>
-                    {draft.draft_data?.activity_description}
-                  </p>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                    {(draft.draft_data?.questions || []).map((q, qi) => (
-                      <div key={qi} style={{ background: '#fff', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '0.85rem 1rem' }}>
-                        <p style={{ margin: '0 0 0.6rem', fontWeight: 700, fontSize: '0.87rem', color: 'var(--navy)' }}>
-                          {qi + 1}. {q.text}
-                        </p>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                          {(q.options || []).map((opt, oi) => (
-                            <div key={oi} style={{
-                              display: 'flex', alignItems: 'center', gap: '0.5rem',
-                              padding: '0.4rem 0.65rem', borderRadius: '7px', fontSize: '0.83rem',
-                              background: opt.is_correct ? '#dcfce7' : '#f8fafc',
-                              border: `1px solid ${opt.is_correct ? '#86efac' : 'var(--border-color)'}`,
-                              color: opt.is_correct ? '#166534' : 'var(--text-dark)',
-                              fontWeight: opt.is_correct ? 700 : 400
-                            }}>
-                              {opt.is_correct ? <Check size={13} /> : <span style={{ width: 13 }} />}
-                              {opt.text}
-                            </div>
-                          ))}
-                        </div>
-                        {/* ACLARACIÓN / RETROALIMENTACIÓN PEDAGÓGICA */}
-                        {(() => {
-                          const exp = (q.explanation || '').trim();
-                          const src = (q.source_basis || '').trim();
-                          const correctOpt = (q.options || []).find(o => o.is_correct || String(o.id) === String(q.correctOptionId));
-                          const defaultFeedback = correctOpt 
-                            ? `La opción correcta es "${correctOpt.text}". Revisa los contenidos de esta sesión para afianzar la explicación con tus estudiantes.`
-                            : 'Fundamentado en los contenidos clave explicados durante esta sesión.';
-
-                          const feedbackText = exp || src || defaultFeedback;
-
-                          return (
-                            <div style={{
-                              margin: '0.6rem 0 0',
-                              padding: '0.65rem 0.85rem',
-                              background: '#eff6ff',
-                              border: '1px solid #bfdbfe',
-                              borderRadius: '8px',
-                              fontSize: '0.8rem',
-                              color: '#1e40af',
-                              lineHeight: 1.45,
-                              display: 'flex',
-                              alignItems: 'flex-start',
-                              gap: '0.5rem'
-                            }}>
-                              <span style={{ fontSize: '1rem', flexShrink: 0 }}>💡</span>
-                              <div style={{ flex: 1 }}>
-                                <strong style={{ display: 'block', color: '#1d4ed8', marginBottom: '2px', fontSize: '0.74rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                                  Retroalimentación Pedagógica
-                                </strong>
-                                <span>{feedbackText}</span>
-                              </div>
-                            </div>
-                          );
-                        })()}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* ─── MODAL DE EDICIÓN DEL BORRADOR ─── */}
-      {editingDraft && editFormData && (
-        <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-          background: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(4px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 10000, padding: '1rem'
-        }}>
-          <div style={{
-            background: '#ffffff', borderRadius: '16px', width: '100%', maxWidth: '820px',
-            maxHeight: '90vh', display: 'flex', flexDirection: 'column',
-            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2)', border: '1px solid var(--border-color)',
-            overflow: 'hidden'
-          }}>
-            {/* Header del Modal */}
-            <div style={{
-              padding: '1.25rem 1.5rem', borderBottom: '1px solid var(--border-color)',
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-              background: 'var(--bg-light)'
-            }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: 'var(--navy)' }}>
-                  Editar Borrador de Actividad
-                </h3>
-                <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  Clase: {editingDraft.class_sessions?.title}
-                </p>
-              </div>
-              <button
-                onClick={() => { setEditingDraft(null); setEditFormData(null); }}
-                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            {/* Cuerpo con scroll */}
-            <div style={{ padding: '1.5rem', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-              {/* Título de la actividad */}
-              <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: 'var(--navy)', marginBottom: '0.4rem' }}>
-                  Título de la actividad *
-                </label>
-                <input
-                  type="text"
-                  value={editFormData.activity_title || ''}
-                  onChange={e => setEditFormData({ ...editFormData, activity_title: e.target.value })}
-                  style={{
-                    width: '100%', padding: '0.65rem 0.85rem', borderRadius: '8px',
-                    border: '1px solid var(--border-color)', fontSize: '0.9rem', outline: 'none'
-                  }}
-                  placeholder="Ej: Cuestionario de Reforzamiento - Sesión 1"
-                />
-              </div>
-
-              {/* Descripción */}
-              <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: 'var(--navy)', marginBottom: '0.4rem' }}>
-                  Instrucciones o descripción
-                </label>
-                <textarea
-                  rows={2}
-                  value={editFormData.activity_description || ''}
-                  onChange={e => setEditFormData({ ...editFormData, activity_description: e.target.value })}
-                  style={{
-                    width: '100%', padding: '0.65rem 0.85rem', borderRadius: '8px',
-                    border: '1px solid var(--border-color)', fontSize: '0.88rem', outline: 'none', resize: 'vertical'
-                  }}
-                  placeholder="Instrucciones para los estudiantes..."
-                />
-              </div>
-
-              {/* Lista de preguntas */}
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-                  <label style={{ fontSize: '0.9rem', fontWeight: 800, color: 'var(--navy)' }}>
-                    Preguntas ({editFormData.questions?.length || 0})
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const newQ = {
-                        text: 'Nueva pregunta...',
-                        question_type: 'single_choice',
-                        options: [
-                          { text: 'Opción 1', is_correct: true },
-                          { text: 'Opción 2', is_correct: false },
-                          { text: 'Opción 3', is_correct: false },
-                          { text: 'Opción 4', is_correct: false },
-                        ],
-                        explanation: '',
-                        source_basis: ''
-                      };
-                      setEditFormData({
-                        ...editFormData,
-                        questions: [...(editFormData.questions || []), newQ]
-                      });
-                    }}
-                    style={{
-                      display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
-                      padding: '0.35rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)',
-                      background: '#fff', color: 'var(--navy)', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer'
-                    }}
-                  >
-                    <PlusCircle size={14} /> Agregar Pregunta
-                  </button>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                  {(editFormData.questions || []).map((q, qIdx) => (
-                    <div key={qIdx} style={{
-                      background: 'var(--bg-light)', border: '1px solid var(--border-color)',
-                      borderRadius: '12px', padding: '1.1rem', position: 'relative'
-                    }}>
-                      {/* Header de la pregunta */}
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.6rem' }}>
-                        <span style={{ fontSize: '0.82rem', fontWeight: 800, color: 'var(--navy)', background: '#e2e8f0', padding: '2px 8px', borderRadius: '6px' }}>
-                          Pregunta {qIdx + 1}
-                        </span>
-                        {editFormData.questions.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const updated = editFormData.questions.filter((_, idx) => idx !== qIdx);
-                              setEditFormData({ ...editFormData, questions: updated });
-                            }}
-                            style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.78rem', fontWeight: 600 }}
-                          >
-                            <Trash2 size={13} /> Eliminar
-                          </button>
-                        )}
-                      </div>
-
-                      {/* Enunciado */}
-                      <div style={{ marginBottom: '0.85rem' }}>
-                        <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-dark)', marginBottom: '0.25rem' }}>
-                          Enunciado
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={q.text || ''}
-                          onChange={e => {
-                            const updated = [...editFormData.questions];
-                            updated[qIdx].text = e.target.value;
-                            setEditFormData({ ...editFormData, questions: updated });
-                          }}
-                          style={{
-                            width: '100%', padding: '0.5rem 0.75rem', borderRadius: '7px',
-                            border: '1px solid var(--border-color)', fontSize: '0.88rem', outline: 'none'
-                          }}
-                        />
-                      </div>
-
-                      {/* Opciones */}
-                      <div style={{ marginBottom: '0.85rem' }}>
-                        <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-dark)', marginBottom: '0.35rem' }}>
-                          Opciones de respuesta (Marca cuál es la correcta)
-                        </label>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-                          {(q.options || []).map((opt, oIdx) => (
-                            <div key={oIdx} style={{
-                              display: 'flex', alignItems: 'center', gap: '0.5rem',
-                              background: '#ffffff', padding: '0.4rem 0.6rem', borderRadius: '8px',
-                              border: opt.is_correct ? '1.5px solid #22c55e' : '1px solid var(--border-color)'
-                            }}>
-                              <input
-                                type="radio"
-                                name={`correct-opt-${qIdx}`}
-                                checked={!!opt.is_correct}
-                                onChange={() => {
-                                  const updated = [...editFormData.questions];
-                                  updated[qIdx].options = updated[qIdx].options.map((o, i) => ({
-                                    ...o,
-                                    is_correct: i === oIdx
-                                  }));
-                                  setEditFormData({ ...editFormData, questions: updated });
-                                }}
-                                style={{ cursor: 'pointer' }}
-                              />
-                              <input
-                                type="text"
-                                value={opt.text || ''}
-                                onChange={e => {
-                                  const updated = [...editFormData.questions];
-                                  updated[qIdx].options[oIdx].text = e.target.value;
-                                  setEditFormData({ ...editFormData, questions: updated });
-                                }}
-                                style={{
-                                  flex: 1, border: 'none', outline: 'none', fontSize: '0.85rem',
-                                  fontWeight: opt.is_correct ? 700 : 400, color: 'var(--navy)'
-                                }}
-                                placeholder={`Opción ${oIdx + 1}`}
-                              />
-                              {opt.is_correct && (
-                                <span style={{ fontSize: '0.72rem', color: '#166534', fontWeight: 700, background: '#dcfce7', padding: '1px 6px', borderRadius: '4px' }}>
-                                  Correcta
-                                </span>
-                              )}
-                              {(q.options || []).length > 2 && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const updated = [...editFormData.questions];
-                                    updated[qIdx].options = updated[qIdx].options.filter((_, i) => i !== oIdx);
-                                    // Si eliminó la correcta, poner la primera como correcta
-                                    if (opt.is_correct && updated[qIdx].options.length > 0) {
-                                      updated[qIdx].options[0].is_correct = true;
-                                    }
-                                    setEditFormData({ ...editFormData, questions: updated });
-                                  }}
-                                  style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: '2px' }}
-                                  title="Eliminar opción"
-                                >
-                                  <X size={14} />
-                                </button>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const updated = [...editFormData.questions];
-                            updated[qIdx].options = [
-                              ...(updated[qIdx].options || []),
-                              { text: '', is_correct: false }
-                            ];
-                            setEditFormData({ ...editFormData, questions: updated });
-                          }}
-                          style={{
-                            marginTop: '0.4rem', background: 'none', border: 'none',
-                            color: 'var(--navy)', fontSize: '0.75rem', fontWeight: 700,
-                            cursor: 'pointer', padding: 0, display: 'inline-flex', alignItems: 'center', gap: '3px'
-                          }}
-                        >
-                          + Agregar opción
-                        </button>
-                      </div>
-
-                      {/* Retroalimentación de la IA */}
-                      <div style={{ marginBottom: '0.6rem' }}>
-                        <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-dark)', marginBottom: '0.25rem' }}>
-                          💡 Retroalimentación Pedagógica (Explicación para el estudiante)
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={q.explanation || ''}
-                          onChange={e => {
-                            const updated = [...editFormData.questions];
-                            updated[qIdx].explanation = e.target.value;
-                            setEditFormData({ ...editFormData, questions: updated });
-                          }}
-                          style={{
-                            width: '100%', padding: '0.5rem 0.75rem', borderRadius: '7px',
-                            border: '1px solid var(--border-color)', fontSize: '0.82rem', outline: 'none'
-                          }}
-                          placeholder="Explica por qué esta es la respuesta correcta y cómo se relaciona con el contenido..."
-                        />
-                      </div>
-
-                      {/* Fundamento en la clase */}
-                      <div>
-                        <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-dark)', marginBottom: '0.25rem' }}>
-                          📌 Fundamento en la clase
-                        </label>
-                        <input
-                          type="text"
-                          value={q.source_basis || ''}
-                          onChange={e => {
-                            const updated = [...editFormData.questions];
-                            updated[qIdx].source_basis = e.target.value;
-                            setEditFormData({ ...editFormData, questions: updated });
-                          }}
-                          style={{
-                            width: '100%', padding: '0.45rem 0.75rem', borderRadius: '7px',
-                            border: '1px solid var(--border-color)', fontSize: '0.82rem', outline: 'none'
-                          }}
-                          placeholder="Ej: Minuto 14:20 - Introducción al concepto de..."
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Footer del modal con botones de acción */}
-            <div style={{
-              padding: '1rem 1.5rem', borderTop: '1px solid var(--border-color)',
-              display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.75rem',
-              background: '#f8fafc'
-            }}>
-              <button
-                type="button"
-                onClick={() => { setEditingDraft(null); setEditFormData(null); }}
-                style={{
-                  padding: '0.55rem 1.15rem', borderRadius: '8px', border: '1px solid var(--border-color)',
-                  background: '#fff', color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer'
-                }}
-              >
-                Cancelar
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSaveEditedDraft(false)}
-                disabled={actionLoading === 'saving-edit'}
-                style={{
-                  padding: '0.55rem 1.25rem', borderRadius: '8px', border: '1px solid var(--navy)',
-                  background: '#fff', color: 'var(--navy)', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer',
-                  display: 'inline-flex', alignItems: 'center', gap: '0.35rem'
-                }}
-              >
-                <Save size={14} /> Guardar borrador
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSaveEditedDraft(true)}
-                disabled={actionLoading === 'saving-edit'}
-                style={{
-                  padding: '0.55rem 1.35rem', borderRadius: '8px', border: 'none',
-                  background: 'var(--navy)', color: '#fff', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer',
-                  display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
-                  boxShadow: '0 2px 4px rgba(20, 33, 61, 0.2)'
-                }}
-              >
-                <CheckCheck size={14} /> Guardar y Publicar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 /* ─────────────────────────────────────────────────────────────
 /* ─────────────────────────────────────────────────────────────
    MODAL DE RESULTADOS POR ESTUDIANTE (ActivityResultsModal)
@@ -7496,7 +5909,7 @@ function ActivityResultsModal({ activity, classData, onClose, onGoToClass }) {
                 alignItems: 'center',
                 gap: '4px'
               }}>
-                <Sparkles size={12} /> Actividad de Reforzamiento IA
+                <FileCheck size={12} /> Actividad de Reforzamiento
               </span>
               <span style={{
                 background: 'rgba(255, 255, 255, 0.12)',
@@ -7834,10 +6247,10 @@ function ActivityResultsModal({ activity, classData, onClose, onGoToClass }) {
 }
 
 /* ─────────────────────────────────────────────────────────────
-   PESTAÑA DE REFORZAMIENTO IA (ReforzamientoIATab)
+   PESTAÑA DE ACTIVIDADES (ActividadesTab)
    Monitoreo, analítica y resultados de actividades de reforzamiento
 ───────────────────────────────────────────────────────────── */
-function ReforzamientoIATab({ onChangeTab }) {
+function ActividadesTab({ onChangeTab }) {
   const { profile, teacherId, programId, currentProgram } = useTeacherContext();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -7926,19 +6339,7 @@ function ReforzamientoIATab({ onChangeTab }) {
         activityIds.push(a.id);
       });
 
-      // 4. Obtener borradores IA (activity_drafts)
-      const { data: draftData } = await supabase
-        .from('activity_drafts')
-        .select('id, class_id, status, draft_data, reviewed_at, created_at')
-        .in('class_id', classIds)
-        .order('created_at', { ascending: false });
-
-      const draftByClass = {};
-      (draftData || []).forEach(d => {
-        if (!draftByClass[d.class_id]) draftByClass[d.class_id] = d;
-      });
-
-      // 5. Obtener intentos completados (activity_attempts)
+      // 4. Obtener intentos completados (activity_attempts)
       let attemptsByActivity = {};
       if (activityIds.length > 0) {
         const { data: attData } = await supabase
@@ -7969,10 +6370,9 @@ function ReforzamientoIATab({ onChangeTab }) {
         console.warn('Error leyendo conteo de estudiantes:', errEnroll);
       }
 
-      // 7. Enlazar datos por cada clase
+      // 5. Enlazar datos por cada clase
       const enriched = classes.map(c => {
         const act = activityByClass[c.id] || null;
-        const draft = draftByClass[c.id] || null;
         const attempts = act ? (attemptsByActivity[act.id] || []) : [];
         const completedAttempts = attempts.filter(a => a.status === 'completed' || typeof a.score === 'number');
         
@@ -7990,11 +6390,11 @@ function ReforzamientoIATab({ onChangeTab }) {
         const studentBestScores = Object.values(bestScoreByStudent);
         const avgScore = studentBestScores.length > 0 ? Math.round(studentBestScores.reduce((a, b) => a + b, 0) / studentBestScores.length) : null;
 
-        // Determinar estado de la actividad (publicada o borrador pendiente)
+        // Determinar estado de la actividad (publicada o sin publicar)
         let actStatus = 'none';
         if (act && act.is_published) {
           actStatus = 'published';
-        } else if ((act && !act.is_published) || (draft && draft.status === 'pending')) {
+        } else if (act && !act.is_published) {
           actStatus = 'draft_pending';
         }
 
@@ -8003,7 +6403,6 @@ function ReforzamientoIATab({ onChangeTab }) {
         return {
           ...c,
           activity: act,
-          draft: draft,
           actStatus,
           totalStudents: effectiveTotal,
           completedCount: uniqueStudentsCompleted,
@@ -8029,11 +6428,8 @@ function ReforzamientoIATab({ onChangeTab }) {
 
     // Suscripción Realtime para actualizar la vista instantáneamente
     const channel = supabase
-      .channel('reforzamiento_ia_tab_sync_' + (programId || 'all'))
+      .channel('reforzamiento_tab_sync_' + (programId || 'all'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'class_activities' }, () => {
-        loadData();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'activity_drafts' }, () => {
         loadData();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'activity_attempts' }, () => {
@@ -8079,7 +6475,7 @@ function ReforzamientoIATab({ onChangeTab }) {
     if (searchTerm.trim()) {
       const q = searchTerm.toLowerCase();
       const title = (c.title || '').toLowerCase();
-      const actTitle = (c.activity?.title || c.draft?.draft_data?.activity_title || '').toLowerCase();
+      const actTitle = (c.activity?.title || '').toLowerCase();
       return title.includes(q) || actTitle.includes(q);
     }
 
@@ -8103,10 +6499,10 @@ function ReforzamientoIATab({ onChangeTab }) {
       }}>
         <div>
           <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--navy, #14213D)', margin: 0, letterSpacing: '-0.01em' }}>
-            Seguimiento de Reforzamiento IA
+            Actividades de Reforzamiento
           </h2>
           <p style={{ color: 'var(--text-muted, #64748B)', fontSize: '0.86rem', margin: '4px 0 0 0' }}>
-            Monitorea el impacto de las actividades pedagógicas generadas por IA y el nivel de comprensión de tus estudiantes.
+            Monitorea la participación y el nivel de comprensión de tus estudiantes en las actividades de clase.
           </p>
         </div>
 
@@ -8266,7 +6662,7 @@ function ReforzamientoIATab({ onChangeTab }) {
           </div>
         </div>
 
-        {/* KPI 4: Borradores por Validar */}
+        {/* KPI 4: Sin Publicar */}
         <div style={{
           background: draftPendingCount > 0 ? '#FFFBEB' : '#FFFFFF',
           borderRadius: '14px',
@@ -8293,10 +6689,10 @@ function ReforzamientoIATab({ onChangeTab }) {
             alignItems: 'center',
             justifyContent: 'center'
           }}>
-            <Bot size={22} />
+            <FileCheck size={22} />
           </div>
           <div>
-            <div style={{ fontSize: '0.78rem', color: '#6C757D', fontWeight: 600 }}>Borradores por Validar</div>
+            <div style={{ fontSize: '0.78rem', color: '#6C757D', fontWeight: 600 }}>Sin Publicar</div>
             <div style={{ fontSize: '1.4rem', fontWeight: 800, color: draftPendingCount > 0 ? '#B45309' : '#14213D' }}>
               {draftPendingCount} <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#6C757D' }}>pendientes</span>
             </div>
@@ -8369,7 +6765,7 @@ function ReforzamientoIATab({ onChangeTab }) {
             { id: 'all', label: 'Todas' },
             { id: 'published', label: 'Publicadas' },
             { id: 'with_responses', label: 'Con respuestas' },
-            { id: 'draft_pending', label: 'Borradores pendientes' },
+            { id: 'draft_pending', label: 'Sin publicar' },
           ].map(f => (
             <button
               key={f.id}
@@ -8423,7 +6819,7 @@ function ReforzamientoIATab({ onChangeTab }) {
             No hay actividades de reforzamiento aún
           </h3>
           <p style={{ margin: '0 auto 1.5rem auto', fontSize: '0.86rem', color: '#64748B', maxWidth: '500px', lineHeight: 1.5 }}>
-            Las actividades de reforzamiento y borradores generados por IA para tus clases se monitorean desde este panel. Para crear una actividad, prepara tu sesión desde <strong>Resumen del Programa</strong> o ingresa a <strong>Mis Clases</strong>.
+            Las actividades de reforzamiento para tus clases se monitorean desde este panel. Para crear una actividad, ingresa a <strong>Mis Clases</strong>.
           </p>
           <button
             type="button"
@@ -8548,7 +6944,7 @@ function ReforzamientoIATab({ onChangeTab }) {
                       alignItems: 'center',
                       gap: '4px'
                     }}>
-                      <Bot size={12} /> Borrador pendiente
+                      <FileCheck size={12} /> Sin publicar
                     </span>
                   )}
                 </div>
@@ -8567,7 +6963,7 @@ function ReforzamientoIATab({ onChangeTab }) {
                   </div>
 
                   {/* Actividad info */}
-                  {(cls.activity || cls.draft) && (
+                  {cls.activity && (
                     <div style={{
                       padding: '8px 12px',
                       borderRadius: '8px',
@@ -8575,10 +6971,10 @@ function ReforzamientoIATab({ onChangeTab }) {
                       border: '1px solid #E9ECEF'
                     }}>
                       <div style={{ fontSize: '0.72rem', color: '#6C757D', fontWeight: 600, textTransform: 'uppercase' }}>
-                        Actividad generada:
+                        Actividad:
                       </div>
                       <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#14213D' }}>
-                        {cls.activity?.title || cls.draft?.draft_data?.activity_title || 'Actividad de Reforzamiento'}
+                        {cls.activity?.title || 'Actividad de Reforzamiento'}
                       </div>
                     </div>
                   )}
@@ -8628,7 +7024,7 @@ function ReforzamientoIATab({ onChangeTab }) {
                       fontSize: '0.8rem',
                       color: '#92400E'
                     }}>
-                      💡 <strong>Borrador listo:</strong> Actividad pedagógica generada que requiere revisión y validación previa antes de activarse para los estudiantes.
+                      Actividad guardada como borrador pendiente de publicación para los estudiantes.
                     </div>
                   )}
                 </div>
@@ -8686,7 +7082,7 @@ function ReforzamientoIATab({ onChangeTab }) {
                       onMouseOver={e => e.currentTarget.style.background = '#e8960a'}
                       onMouseOut={e => e.currentTarget.style.background = '#FCA311'}
                     >
-                      <Sparkles size={15} /> Revisar y Validar Borrador
+                      <FileCheck size={15} /> Editar y Publicar
                     </button>
                   )}
                 </div>
@@ -9382,7 +7778,7 @@ const TABS = [
   { id: 'clases',       label: 'Mis Clases',                icon: <Video size={16} />,           component: ClasesTab },
   { id: 'recursos',     label: 'Material del Curso',        icon: <Paperclip size={16} />,       component: RecursosTab },
   { id: 'grupos',       label: 'Grupos de Trabajo',         icon: <Users size={16} />,           component: GruposTab },
-  { id: 'reforzamiento',label: 'Reforzamiento IA',          icon: <Brain size={16} />,           component: ReforzamientoIATab },
+  { id: 'reforzamiento',label: 'Actividades',               icon: <FileCheck size={16} />,       component: ActividadesTab },
   { id: 'dudas',        label: 'Dudas',                     icon: <MessageSquare size={16} />,   component: DudasTab },
   { id: 'anuncios',     label: 'Anuncios',                  icon: <Megaphone size={16} />,       component: AnunciosTab },
   { id: 'estudiantes',  label: 'Estudiantes',               icon: <Users size={16} />,           component: EstudiantesTab },

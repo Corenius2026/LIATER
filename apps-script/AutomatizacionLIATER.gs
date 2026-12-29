@@ -45,12 +45,11 @@
  * 1. `organizarGrabacionesDeMeet()`: Mueve grabaciones de video (.mp4) que cumplan la nomenclatura hacia
  *    su subcarpeta existente de Sesión y Clase (ej. "CUR-ILUM-2026-2 - Hospitalaria / Sesión - 4 / Clase - 3").
  *    ⚠️ NUNCA crea carpetas nuevas; utiliza exclusivamente la estructura existente y descarta documentos Word.
- * 2. `sincronizarSoloVideos()`: Organiza grabaciones pendientes y vincula las URLs de video en Supabase.
- * 3. `procesarTranscripcionesEIA()`: Lee transcripciones y genera cuestionarios con Gemini.
- * 4. `ejecutarTodo()`: Ejecuta en orden: Organizar Grabaciones ➔ Sincronizar Videos ➔ Transcripciones IA.
- * 5. `diagnosticarEstructura()`: Muestra en la consola de Apps Script todo el árbol detectado sin alterar datos.
- * 6. `configurarActivadores()`: Programa las ejecuciones automáticas (videos cada 30 min, IA cada 2 horas).
- * 7. `eliminarActivadores()`: Limpia los temporizadores automáticos.
+ * 2. `sincronizarSoloVideos()`: Escanea exclusivamente "PROGRAMAS - LIATER" y vincula las URLs de video en Supabase.
+ * 3. `ejecutarTodo()`: Ejecuta en orden: Organizar Grabaciones ➔ Sincronizar Videos.
+ * 4. `diagnosticarEstructura()`: Muestra en la consola de Apps Script todo el árbol detectado sin alterar datos.
+ * 5. `configurarActivadores()`: Programa la ejecución automática de sincronización de videos (cada 30 min).
+ * 6. `eliminarActivadores()`: Limpia los temporizadores automáticos.
  * 
  * ----------------------------------------------------------------------------
  * CONFIGURACIÓN EN GOOGLE APPS SCRIPT:
@@ -63,7 +62,6 @@
  */
 
 var EDGE_FUNCTION_URL = "https://dbxkmasucybamylpkndm.supabase.co/functions/v1/automatizacion-drive";
-var QUESTION_COUNT = 5;
 
 // ============================================================================
 // 1. ORGANIZADOR: GUARDAR EN LA CARPETA DE SESIÓN Y CLASE CORRESPONDIENTE
@@ -375,7 +373,6 @@ function sincronizarSoloVideos() {
           folder_name: folderName,
           doc_name: videoFile.getName(),
           video_url: videoUrl,
-          transcript: "",
           program_name: prog.nombre,
           program_folder_id: prog.id,
           program_type: prog.tipo,
@@ -443,117 +440,15 @@ function sincronizarSoloVideos() {
 }
 
 // ============================================================================
-// 3. FLUJO PRINCIPAL: PROCESAMIENTO DE TRANSCRIPCIONES E IA
-// ============================================================================
-
-/**
- * Escanea Drive por programa, lee transcripciones y genera actividades formativas con Gemini
- */
-function procesarTranscripcionesEIA() {
-  console.log("=================================================");
-  console.log("▶ INICIANDO: Procesamiento de Transcripciones y Preguntas IA");
-  console.log("=================================================");
-
-  var config = obtenerConfiguracion();
-  if (!config) return;
-
-  var rootFolder = abrirCarpetaRaiz(config.rootFolderId);
-  if (!rootFolder) return;
-
-  var programas = descubrirProgramas(rootFolder);
-  var procesadas = 0;
-  var omitidas = 0;
-  var errores = 0;
-
-  for (var p = 0; p < programas.length; p++) {
-    var prog = programas[p];
-    var itemsTrans = recolectarTranscripcionesDePrograma(prog);
-
-    if (itemsTrans.length === 0) continue;
-
-    console.log("\n-------------------------------------------------");
-    console.log("📂 Procesando transcripciones de: '" + prog.nombre + "'");
-
-    for (var i = 0; i < itemsTrans.length; i++) {
-      var item = itemsTrans[i];
-      var transFile = item.archivo;
-      var fileId = transFile.getId();
-      var fileName = transFile.getName();
-      var folderId = item.idCarpeta;
-      var folderName = item.nombreCarpeta;
-      var nom = item.nomenclatura;
-
-      if (config.logSheet && yaFueProcesado(config.logSheet, fileId)) {
-        omitidas++;
-        continue;
-      }
-
-      try {
-        var transcript = extraerTexto(transFile);
-
-        if (!transcript || transcript.length < 200) {
-          omitidas++;
-          continue;
-        }
-
-        console.log("   Enviando " + transcript.length + " caracteres a Gemini para '" + fileName + "'...");
-
-        var resultado = llamarEdgeFunction({
-          drive_folder_id: folderId,
-          folder_name: folderName,
-          doc_name: fileName,
-          transcript: transcript,
-          questionCount: QUESTION_COUNT,
-          program_name: prog.nombre,
-          program_folder_id: prog.id,
-          program_type: prog.tipo,
-          program_year: prog.anio,
-          category_name: prog.categoriaNombre,
-          session_number: nom ? nom.sessionNumber : null,
-          class_number: nom ? nom.classNumber : 1,
-          class_date: nom ? nom.isoDateString : null,
-          recording_date: nom ? nom.formattedDate : null,
-          recording_part: nom ? nom.recordingPart : 1,
-          program_topic: nom ? nom.topic : null,
-          nomenclature_tag: nom ? nom.tag : null
-        }, config.cronSecret);
-
-        if (resultado.ok && resultado.draft_id && !resultado.already_processed) {
-          procesadas++;
-          console.log("   ✓ Actividad generada con éxito para: '" + resultado.class_title + "' (ID: " + resultado.draft_id + ")");
-          if (config.logSheet) {
-            registrarEnLog(config.logSheet, fileId, fileName, folderId, folderName, "IA_OK", "[" + prog.nombre + "] draft_id=" + resultado.draft_id + " | " + resultado.class_title, prog.nombre, prog.tipo, prog.anio);
-          }
-        } else if (resultado.already_processed) {
-          omitidas++;
-          console.log("   ℹ Preguntas ya existentes para: '" + (resultado.class_title || folderName) + "'");
-        } else {
-          errores++;
-          console.error("   ✗ Error en Supabase/Gemini: " + (resultado.error || JSON.stringify(resultado)));
-        }
-      } catch (e) {
-        errores++;
-        console.error("   ✗ Excepción procesando transcripción '" + fileName + "': " + e.message);
-      }
-    }
-  }
-
-  console.log("\n=================================================");
-  console.log("Resumen IA -> Procesadas: " + procesadas + " | Omitidas: " + omitidas + " | Errores: " + errores);
-  console.log("=================================================");
-}
-
-// ============================================================================
-// 4. EJECUCIÓN TOTAL Y ACTIVADORES
+// 3. EJECUCIÓN TOTAL Y ACTIVADORES
 // ============================================================================
 
 function ejecutarTodo() {
   console.log("=================================================");
-  console.log("🚀 EJECUCIÓN TOTAL: Organizar Grabaciones + Videos + Transcripciones");
+  console.log("🚀 EJECUCIÓN TOTAL: Organizar Grabaciones + Sincronizar Videos");
   console.log("=================================================");
   organizarGrabacionesDeMeet();
   sincronizarSoloVideos();
-  procesarTranscripcionesEIA();
 }
 
 function configurarActivadores() {
@@ -564,14 +459,8 @@ function configurarActivadores() {
     .everyMinutes(30)
     .create();
 
-  ScriptApp.newTrigger("procesarTranscripcionesEIA")
-    .timeBased()
-    .everyHours(2)
-    .create();
-
   console.log("✓ Activadores configurados con éxito:");
-  console.log("  - sincronizarSoloVideos: Cada 30 minutos (organiza en Sesión/Clase y vincula)");
-  console.log("  - procesarTranscripcionesEIA: Cada 2 horas");
+  console.log("  - sincronizarSoloVideos: Cada 30 minutos (vincula videos de PROGRAMAS - LIATER)");
 }
 
 function eliminarActivadores() {
@@ -1269,42 +1158,6 @@ function recolectarVideosDePrograma(programa) {
   return itemsVideo;
 }
 
-function recolectarTranscripcionesDePrograma(programa) {
-  var carpetas = [];
-  buscarCarpetasRecursivas(programa.carpeta, carpetas);
-
-  var itemsTranscripcion = [];
-
-  for (var i = 0; i < carpetas.length; i++) {
-    var folder = carpetas[i];
-    var folderName = folder.getName();
-
-    if (esCarpetaExcluida(folderName) && folder.getId() !== programa.id) {
-      continue;
-    }
-
-    var files = folder.getFiles();
-    while (files.hasNext()) {
-      var file = files.next();
-      if (esArchivoTranscripcion(file.getName())) {
-        var nom = parseNomenclaturaGrabacion(file.getName()) || parseNomenclaturaGrabacion(folderName);
-        itemsTranscripcion.push({
-          archivo: file,
-          nombreArchivo: file.getName(),
-          idArchivo: file.getId(),
-          carpeta: folder,
-          nombreCarpeta: folderName,
-          idCarpeta: folder.getId(),
-          programa: programa,
-          nomenclatura: nom
-        });
-      }
-    }
-  }
-
-  return itemsTranscripcion;
-}
-
 // ============================================================================
 // 8. FUNCIONES AUXILIARES DE DRIVE, RED Y UTILIDADES
 // ============================================================================
@@ -1450,11 +1303,6 @@ function limpiarTexto(str) {
   return str.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
 }
 
-function esArchivoTranscripcion(nombre) {
-  var norm = limpiarTexto(nombre);
-  return norm.indexOf("TRANSCRIP") !== -1 || norm.indexOf("TRANSCRIPT") !== -1;
-}
-
 function esArchivoVideo(file) {
   var mime = (file.getMimeType() || "").toLowerCase();
   var name = (file.getName() || "").toLowerCase();
@@ -1502,86 +1350,6 @@ function buscarCarpetasRecursivas(folder, lista) {
   while (subfolders.hasNext()) {
     buscarCarpetasRecursivas(subfolders.next(), lista);
   }
-}
-
-function extraerTexto(file) {
-  var raw = "";
-  var mime = file.getMimeType();
-  if (mime === "application/vnd.google-apps.document") {
-    raw = DocumentApp.openById(file.getId()).getBody().getText();
-  } else {
-    try {
-      raw = file.getBlob().getDataAsString("UTF-8");
-    } catch (e) {
-      raw = file.getBlob().getDataAsString();
-    }
-  }
-
-  return limpiarYOptimizarTranscripcion(raw);
-}
-
-function limpiarYOptimizarTranscripcion(texto) {
-  if (!texto) return "";
-
-  var originalLen = texto.length;
-  var limpio = texto.replace(/\[?\b\d{1,2}:\d{2}(:\d{2})?(\.\d+)?\]?/g, " ");
-  limpio = limpio.replace(/\d{1,2}:\d{2}:\d{2}[\,\.]\d{3}\s*-->\s*\d{1,2}:\d{2}:\d{2}[\,\.]\d{3}/g, " ");
-
-  var lineas = limpio.split(/\r?\n/);
-  var lineasUtiles = [];
-
-  var patronesRelleno = [
-    /^(buenos d[ií]as|buenas tardes|buenas noches|hola a todos|chao|hasta luego|adi[oó]s)/i,
-    /^(me escuchan|se escucha|ven mi pantalla|pueden ver mi pantalla|comparto pantalla)/i,
-    /^(vamos a pasar lista|asistencia|presente|un momento por favor|esperen un segundo)/i,
-    /^(vamos a un receso|cinco minutos de descanso|pausa activa|receso)/i,
-    /^(probando sonido|1 2 3|ok ok|bueno bueno)/i
-  ];
-
-  for (var i = 0; i < lineas.length; i++) {
-    var l = lineas[i].trim();
-    if (!l || l.length < 6) continue;
-
-    l = l.replace(/^(profesor|docente|estudiante|alumno|speaker\s*\d+|persona\s*\d+)\s*:\s*/i, "");
-
-    var esRelleno = false;
-    for (var p = 0; p < patronesRelleno.length; p++) {
-      if (patronesRelleno[p].test(l)) {
-        esRelleno = true;
-        break;
-      }
-    }
-
-    if (!esRelleno) {
-      lineasUtiles.push(l);
-    }
-  }
-
-  var resultado = lineasUtiles.join("\n");
-  var MAX_CARACTERES = 35000;
-  if (resultado.length > MAX_CARACTERES) {
-    resultado = condensarTexto(resultado, MAX_CARACTERES);
-  }
-
-  var ahorro = Math.round(((originalLen - resultado.length) / originalLen) * 100);
-  return resultado;
-}
-
-function condensarTexto(texto, maxLen) {
-  var parrafos = texto.split(/\n{1,2}/);
-  var parrafosSeleccionados = [];
-  var acumulado = 0;
-
-  for (var i = 0; i < parrafos.length; i++) {
-    var p = parrafos[i].trim();
-    if (p.length > 20) {
-      if (acumulado + p.length > maxLen) break;
-      parrafosSeleccionados.push(p);
-      acumulado += p.length + 1;
-    }
-  }
-
-  return parrafosSeleccionados.join("\n\n");
 }
 
 function extraerIdDeDrive(valor) {
@@ -1650,7 +1418,7 @@ function yaFueProcesado(sheet, fileId) {
   var data = sheet.getDataRange().getValues();
   for (var i = 1; i < data.length; i++) {
     for (var col = 1; col <= 4; col++) {
-      if (data[i][col] === fileId && (data[i][8] === "IA_OK" || data[i][5] === "IA_OK" || data[i][8] === "OK" || data[i][5] === "OK")) {
+      if (data[i][col] === fileId && (data[i][8] === "OK" || data[i][5] === "OK")) {
         return true;
       }
     }
